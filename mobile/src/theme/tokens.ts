@@ -224,9 +224,23 @@ export const SLA_CONFIG = {
   low: 30, // severity 1
 } as const;
 
-// Map defaults (Mumbai center — verbatim from src/lib/constants.ts)
-export const MAP_DEFAULT_CENTER: [number, number] = [19.076, 72.8777];
+// Map defaults (Bengaluru BBMP center — verbatim from main:src/lib/constants.ts)
+export const MAP_DEFAULT_CENTER: [number, number] = [12.9716, 77.5946];
 export const MAP_DEFAULT_ZOOM = 12;
+
+export const DEFAULT_COORDINATES = {
+  lat: 12.9716,
+  lng: 77.5946,
+} as const;
+
+export const DEFAULT_BBMP_AUTHORITY = {
+  ward_name: 'BBMP East (Indiranagar / MG Road / Halasuru)',
+  department_name: 'BBMP East Zone — Road Infrastructure Division',
+  contact_name: 'Er. K. Ramesh (Executive Engineer - East)',
+  email: 'ee.east@bbmp.gov.in',
+  phone: '+91-80-2297-5801',
+  portal_url: 'https://bbmp.gov.in/zone-east',
+} as const;
 
 export const CARD_SHADOW = {
   shadowColor: '#26302A',

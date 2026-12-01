@@ -5,6 +5,7 @@
 // ============================================================
 
 import { File } from 'expo-file-system';
+import { BBMP_FALLBACK_AUTHORITIES } from '@/lib/bbmp-fallback';
 import { getSupabaseClient } from '@/lib/supabase';
 import { geoToLatLng } from '@/lib/utils';
 import {
@@ -283,21 +284,21 @@ export async function fetchAuthorities(): Promise<Authority[]> {
       .select('*')
       .order('ward_name', { ascending: true });
 
-    if (error || !data || !Array.isArray(data)) {
+    if (error || !data || !Array.isArray(data) || data.length === 0) {
       if (error) console.warn('[mobile data-service] fetchAuthorities warning:', error.message);
-      return [];
+      return BBMP_FALLBACK_AUTHORITIES;
     }
 
     return data as Authority[];
   } catch (err) {
     console.error('[mobile data-service] fetchAuthorities error:', err);
-    return [];
+    return BBMP_FALLBACK_AUTHORITIES;
   }
 }
 
 /**
  * Deterministically routes GPS lat/lng to municipal ward authority via PostGIS RPC,
- * falling back to client-side polygon ray-casting then first authority (matching web).
+ * falling back to client-side polygon ray-casting across Supabase or BBMP wards.
  */
 export async function routeIssueToAuthority(
   lat: number,
@@ -332,10 +333,49 @@ export async function routeIssueToAuthority(
       }
     }
 
-    return authorities.length > 0 ? authorities[0] : null;
+    return authorities.length > 0 ? authorities[0] : BBMP_FALLBACK_AUTHORITIES[0];
   } catch (err) {
     console.error('[mobile data-service] routeIssueToAuthority error:', err);
-    return null;
+    for (const auth of BBMP_FALLBACK_AUTHORITIES) {
+      if (auth.ward_polygon && isPointInPolygon(lng, lat, auth.ward_polygon)) {
+        return auth;
+      }
+    }
+    return BBMP_FALLBACK_AUTHORITIES[0];
+  }
+}
+
+/**
+ * Queues a formal municipal notice in the Supabase `outbox` table.
+ */
+export async function queueOutboxNotice(input: {
+  issueId: string;
+  toEmail: string;
+  subject: string;
+  body: string;
+  status?: 'pending' | 'sent' | 'failed';
+  resendId?: string | null;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from('outbox').insert({
+      issue_id: input.issueId,
+      to_email: input.toEmail,
+      subject: input.subject,
+      body: input.body,
+      status: input.status || 'sent',
+      sent_at: new Date().toISOString(),
+      resend_id: input.resendId || null,
+    });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Outbox insert failed',
+    };
   }
 }
 

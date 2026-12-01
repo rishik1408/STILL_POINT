@@ -19,6 +19,10 @@ export function getApiBaseUrl(): string {
   return raw.replace(/\/$/, '');
 }
 
+export function getGroqApiKey(): string {
+  return process.env.EXPO_PUBLIC_GROQ_API_KEY?.trim() || '';
+}
+
 export function isSupabaseConfigured(): boolean {
   const url = getSupabaseUrl();
   const key = getSupabaseAnonKey();

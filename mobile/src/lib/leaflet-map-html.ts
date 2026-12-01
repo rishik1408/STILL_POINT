@@ -5,7 +5,13 @@
 // Uses free OpenStreetMap / Carto tiles (zero Google Maps API keys).
 // ============================================================
 
-import { COLORS, MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, SEVERITY_CONFIG } from '@/theme/tokens';
+import {
+  COLORS,
+  DEFAULT_COORDINATES,
+  MAP_DEFAULT_CENTER,
+  MAP_DEFAULT_ZOOM,
+  SEVERITY_CONFIG,
+} from '@/theme/tokens';
 import { Asset, Authority, Issue } from '@/types';
 
 export interface SerializedMapPayload {
@@ -61,8 +67,8 @@ export function serializeMapData(
     category: issue.category,
     severity: issue.severity,
     status: issue.status,
-    lat: issue.lat ?? issue.asset?.lat ?? 18.922,
-    lng: issue.lng ?? issue.asset?.lng ?? 72.833,
+    lat: issue.lat ?? issue.asset?.lat ?? DEFAULT_COORDINATES.lat,
+    lng: issue.lng ?? issue.asset?.lng ?? DEFAULT_COORDINATES.lng,
   }));
 
   const serializedAuthorities = authorities

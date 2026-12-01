@@ -122,6 +122,9 @@ export interface AIReportResult {
   confidence: number;
   technical_summary: string;
   user_note?: string;
+  description?: string;
+  suggested_action?: string;
+  repair_urgency?: string;
   provider?: string;
 }
 
@@ -135,6 +138,7 @@ export interface AIAuditResult {
   verdict: AuditVerdict;
   confidence: number;
   reasoning: string;
+  recommendations?: string;
   requires_human_review?: boolean;
   provider?: string;
 }

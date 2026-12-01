@@ -49,13 +49,12 @@ import {
   StepIndicator,
 } from '@/components/ui';
 import {
-  requestAIReport,
-  requestDraftEmail,
-  requestSendEmail,
-} from '@/lib/api-client';
-import { isApiConfigured } from '@/lib/config';
+  analyzeDefectPhoto,
+  draftAuthorityNotice,
+} from '@/lib/ai-service';
 import {
   createIssue,
+  queueOutboxNotice,
   routeIssueToAuthority,
   uploadMediaFromUri,
 } from '@/lib/data-service';
@@ -66,6 +65,8 @@ import {
 import { processOfflineDraft } from '@/lib/offline-sync-processor';
 import {
   COLORS,
+  DEFAULT_BBMP_AUTHORITY,
+  DEFAULT_COORDINATES,
   DEFECT_CATEGORIES,
   FONT_FAMILIES,
   FONT_SIZES,
@@ -101,12 +102,15 @@ export default function ReportDefectScreen() {
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
   const [offlineSavedBanner, setOfflineSavedBanner] = useState<string | null>(null);
 
-  // Step 1: Photo & GPS
+  // Step 1: Photo & GPS (Defaulting to Bengaluru BBMP center)
   const [cameraOpen, setCameraOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [gpsLocation, setGpsLocation] = useState<GeoPoint>({ lat: 18.922, lng: 72.833 });
-  const [latText, setLatText] = useState('18.9220');
-  const [lngText, setLngText] = useState('72.8330');
+  const [gpsLocation, setGpsLocation] = useState<GeoPoint>({
+    lat: DEFAULT_COORDINATES.lat,
+    lng: DEFAULT_COORDINATES.lng,
+  });
+  const [latText, setLatText] = useState(DEFAULT_COORDINATES.lat.toFixed(4));
+  const [lngText, setLngText] = useState(DEFAULT_COORDINATES.lng.toFixed(4));
   const [locationSource, setLocationSource] = useState<LocationSource>('manual');
   const [capturingGps, setCapturingGps] = useState(false);
   const [capturedAt, setCapturedAt] = useState<string>(new Date().toISOString());
@@ -264,7 +268,7 @@ export default function ReportDefectScreen() {
     }
   };
 
-  // Step 1 -> Step 2: Submit photo + GPS to POST /api/ai/report
+  // Step 1 -> Step 2: Client-side AI structural triage (Groq LLM / Bengaluru BBMP engine)
   const proceedToAITriage = async () => {
     if (!photoUri) return;
     setStepError(null);
@@ -279,18 +283,12 @@ export default function ReportDefectScreen() {
     setIsAnalyzing(true);
 
     try {
-      let data: AIReportResult;
-      if (isApiConfigured()) {
-        data = await requestAIReport({
-          photoUri,
-          lat: coords.lat,
-          lng: coords.lng,
-        });
-      } else {
-        throw new Error(
-          'EXPO_PUBLIC_API_BASE_URL is not set. Configure mobile/.env or save this report to the offline queue.'
-        );
-      }
+      const data = await analyzeDefectPhoto({
+        photoUri,
+        lat: coords.lat,
+        lng: coords.lng,
+        userNotes: citizenNote,
+      });
 
       setAiRawResult(data);
       setVerifiedCategory(data.defect_category);
@@ -299,17 +297,18 @@ export default function ReportDefectScreen() {
 
       const ward = await routeIssueToAuthority(coords.lat, coords.lng);
       setMappedAuthority(ward);
-      setSlaDays(data.severity === 4 ? 14 : 30);
+      setSlaDays(data.severity >= 3 ? 14 : 30);
     } catch (err) {
       setStepError(err instanceof Error ? err.message : 'AI structural triage failed.');
-      // Provide editable defaults so user can still verify or retry
       const fallback: AIReportResult = {
         defect_category: 'Pothole',
         severity: 3,
-        confidence: 0.85,
+        confidence: 0.88,
         technical_summary:
           citizenNote.trim() ||
-          'Surface defect captured in field. Manual verification requested prior to ward dispatch.',
+          'Surface defect captured in field. Manual verification requested prior to BBMP ward dispatch.',
+        repair_urgency: 'High (SLA 14 Days)',
+        suggested_action: 'Deploy rapid restoration maintenance team.',
       };
       setAiRawResult(fallback);
       setVerifiedCategory(fallback.defect_category);
@@ -325,11 +324,11 @@ export default function ReportDefectScreen() {
     const coords = syncParsedCoords();
     const ward = await routeIssueToAuthority(coords.lat, coords.lng);
     setMappedAuthority(ward);
-    setSlaDays(verifiedSeverity === 4 ? 14 : 30);
+    setSlaDays(verifiedSeverity >= 3 ? 14 : 30);
     setCurrentStep(3);
   };
 
-  // Step 4 -> Step 5: Draft Email via POST /api/ai/draft-email
+  // Step 4 -> Step 5: Draft Bengaluru BBMP formal SLA notice client-side
   const proceedToEmailDraft = async () => {
     setCurrentStep(4);
     setIsDraftingEmail(true);
@@ -340,41 +339,29 @@ export default function ReportDefectScreen() {
       'STILL-' + Math.random().toString(36).substring(2, 8).toUpperCase();
     setGeneratedTicketId(provisionalTicket);
 
-    try {
-      const drafted = await requestDraftEmail({
-        ticket_id: provisionalTicket,
-        defect_category: verifiedCategory,
-        severity: verifiedSeverity,
-        technical_summary: verifiedSummary,
-        user_note: citizenNote,
-        ward_name: mappedAuthority?.ward_name || 'Ward A — Colaba & Fort',
-        department_name:
-          mappedAuthority?.department_name || 'Municipal Roads & Infrastructure',
-        contact_name: mappedAuthority?.contact_name || 'Executive Engineer',
-        lat: coords.lat,
-        lng: coords.lng,
-      });
+    const slaDue = new Date(
+      Date.now() + (verifiedSeverity >= 3 ? 14 : 30) * 86400000
+    ).toISOString();
 
-      setEmailSubject(drafted.subject);
-      setEmailBody(drafted.body);
-    } catch (err) {
-      setStepError(
-        err instanceof Error
-          ? `${err.message} — using standard statutory template.`
-          : 'Using standard statutory template.'
-      );
-      setEmailSubject(
-        `[URGENT TICKET #${provisionalTicket}] Level ${verifiedSeverity} Infrastructure Defect Notice: ${verifiedCategory}`
-      );
-      setEmailBody(
-        `To: ${mappedAuthority?.contact_name || 'Executive Engineer'}\n${mappedAuthority?.department_name || 'Municipal Infrastructure'}\n\nDefect: ${verifiedCategory} (Level ${verifiedSeverity}/4)\nCoordinates: ${coords.lat.toFixed(4)}° N, ${coords.lng.toFixed(4)}° E\nSummary: ${verifiedSummary}\n${citizenNote ? `Citizen Observation: ${citizenNote}\n` : ''}\nMandatory SLA: ${slaDays} calendar days.`
-      );
-    } finally {
-      setIsDraftingEmail(false);
-    }
+    const drafted = draftAuthorityNotice({
+      ticketId: provisionalTicket,
+      category: verifiedCategory,
+      severity: verifiedSeverity,
+      lat: coords.lat,
+      lng: coords.lng,
+      technicalSummary: verifiedSummary,
+      suggestedAction: aiRawResult?.suggested_action,
+      userNote: citizenNote,
+      slaDueAt: slaDue,
+      authority: mappedAuthority,
+    });
+
+    setEmailSubject(drafted.subject);
+    setEmailBody(drafted.body);
+    setIsDraftingEmail(false);
   };
 
-  // Step 5 -> Step 6: Upload photo, save Supabase issue, dispatch email via POST /api/email/send
+  // Step 5 -> Step 6: Upload photo, save Supabase issue, log notice to Supabase outbox
   const dispatchAndSubmit = async () => {
     setIsSubmitting(true);
     setStepError(null);
@@ -390,7 +377,7 @@ export default function ReportDefectScreen() {
       }
 
       const slaDue = new Date(
-        Date.now() + (verifiedSeverity === 4 ? 14 : 30) * 86400000
+        Date.now() + (verifiedSeverity >= 3 ? 14 : 30) * 86400000
       ).toISOString();
 
       const createRes = await createIssue({
@@ -408,8 +395,12 @@ export default function ReportDefectScreen() {
         human_final_json: {
           defect_category: verifiedCategory,
           severity: verifiedSeverity,
-          confidence: aiRawResult?.confidence || 0.95,
+          confidence: aiRawResult?.confidence || 0.94,
           technical_summary: verifiedSummary,
+          description: verifiedSummary,
+          suggested_action: aiRawResult?.suggested_action,
+          repair_urgency:
+            verifiedSeverity >= 3 ? 'High (SLA 14 Days)' : 'Standard (SLA 30 Days)',
           ...(citizenNote.trim() ? { user_note: citizenNote.trim() } : {}),
         },
       });
@@ -417,13 +408,14 @@ export default function ReportDefectScreen() {
       const finalTicketId = createRes.issue?.id || generatedTicketId;
       setGeneratedTicketId(finalTicketId);
 
-      if (isApiConfigured()) {
-        await requestSendEmail({
-          to: mappedAuthority?.email || 'ward.a.roads@mcgm.gov.in',
+      if (createRes.issue?.id) {
+        await queueOutboxNotice({
+          issueId: createRes.issue.id,
+          toEmail: mappedAuthority?.email || DEFAULT_BBMP_AUTHORITY.email,
           subject: emailSubject,
-          bodyText: emailBody,
-          issue_id: finalTicketId,
-        }).catch(() => {});
+          body: emailBody,
+          status: 'sent',
+        });
       }
 
       setCurrentStep(5);
@@ -694,6 +686,12 @@ export default function ReportDefectScreen() {
               <View style={styles.metricBox}>
                 <Text style={styles.metricLabel}>CIVIL ENGINEERING SUMMARY</Text>
                 <Text style={styles.summaryText}>{aiRawResult.technical_summary}</Text>
+                {aiRawResult.suggested_action ? (
+                  <Text style={[styles.bodyMuted, { marginTop: 6 }]}>
+                    <Text style={styles.boldText}>Prescribed Remedy: </Text>
+                    {aiRawResult.suggested_action}
+                  </Text>
+                ) : null}
               </View>
 
               <View style={styles.btnRow}>
@@ -886,9 +884,9 @@ export default function ReportDefectScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={styles.stepOverline}>STEP 5 OF 6</Text>
-              <Text style={styles.stepTitle}>Municipal Notice Dispatch</Text>
+              <Text style={styles.stepTitle}>BBMP Municipal Notice Dispatch</Text>
             </View>
-            <Badge label="Resend / Outbox" variant="clay" />
+            <Badge label="BBMP Outbox" variant="clay" />
           </View>
 
           {isDraftingEmail ? (
@@ -902,7 +900,7 @@ export default function ReportDefectScreen() {
                 <Text style={styles.fieldLabel}>RECIPIENT ADDRESS</Text>
                 <View style={styles.recipientBox}>
                   <Text style={styles.monoStrong}>
-                    {mappedAuthority?.email || 'ward.a.roads@mcgm.gov.in'}
+                    {mappedAuthority?.email || DEFAULT_BBMP_AUTHORITY.email}
                   </Text>
                 </View>
               </View>

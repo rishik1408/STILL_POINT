@@ -40,8 +40,7 @@ import {
   SeverityBadge,
   StatusBadge,
 } from '@/components/ui';
-import { requestAIAudit } from '@/lib/api-client';
-import { isApiConfigured } from '@/lib/config';
+import { auditRepairPair } from '@/lib/ai-service';
 import {
   addIssueMedia,
   fetchIssues,
@@ -143,18 +142,10 @@ export default function AuditorScreen() {
         }
       }
 
-      if (!isApiConfigured()) {
-        Alert.alert(
-          'Backend URL Required',
-          'Set EXPO_PUBLIC_API_BASE_URL in mobile/.env to submit paired photos to /api/ai/audit.'
-        );
-        return;
-      }
-
-      const result = await requestAIAudit({
-        before_url: beforeUrl,
-        after_url: afterUrl,
-        issue_id: issue.id,
+      const result = await auditRepairPair({
+        beforeUrl,
+        afterUrl,
+        defectCategory: issue.category,
       });
 
       setAuditResults((prev) => ({
@@ -380,6 +371,13 @@ export default function AuditorScreen() {
                         </View>
 
                         <Text style={styles.verdictReasoning}>{audit.reasoning}</Text>
+
+                        {audit.recommendations ? (
+                          <Text style={[styles.verdictReasoning, { color: COLORS.moss }]}>
+                            <Text style={styles.boldText}>Recommendation: </Text>
+                            {audit.recommendations}
+                          </Text>
+                        ) : null}
 
                         {audit.requires_human_review ? (
                           <View style={styles.reviewFlag}>
