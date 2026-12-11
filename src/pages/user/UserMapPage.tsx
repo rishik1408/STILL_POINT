@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { MapView } from '@/components/map/MapView';
 import { AssetDetailSlideOver } from '@/components/map/AssetDetailSlideOver';
 import { fetchAssets, fetchIssues, fetchAuthorities } from '@/lib/data-service';
+import { applyRealtimeIssueEvent, subscribeToIssuesRealtime } from '@/lib/realtime-issues';
 import { Asset, Issue, Authority } from '@/types';
 import { Filter, Layers, AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/shared';
@@ -40,6 +41,18 @@ export function UserMapPage() {
 
   useEffect(() => {
     loadData();
+
+    const unsubscribe = subscribeToIssuesRealtime({
+      channelName: 'citizen-map-issues-live',
+      onPayload: (payload) => {
+        setIssues((prev) => applyRealtimeIssueEvent(prev, payload).nextIssues);
+      },
+      onEnrichedIssue: (fullIssue) => {
+        setIssues((prev) => prev.map((item) => (item.id === fullIssue.id ? fullIssue : item)));
+      },
+    });
+
+    return unsubscribe;
   }, []);
 
   const handleSelectIssue = (issue: Issue) => {
@@ -156,7 +169,7 @@ export function UserMapPage() {
             assets={assets}
             authorities={authorities}
             center={MAP_DEFAULT_CENTER}
-            zoom={12}
+            zoom={11}
             onSelectIssue={handleSelectIssue}
             onSelectAsset={handleSelectAsset}
             selectedIssueId={selectedIssue?.id}

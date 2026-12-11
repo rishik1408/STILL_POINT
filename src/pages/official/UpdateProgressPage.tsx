@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Card, Button, Textarea, Spinner, Badge, SeverityBadge } from '@/components/ui/shared';
-import { fetchIssues, updateIssueStatus, uploadMediaFile } from '@/lib/data-service';
+import { fetchIssues, updateIssueStatus, uploadMediaFile, addIssueMedia } from '@/lib/data-service';
 import { auditRepairPair } from '@/lib/ai-service';
+import { subscribeToIssuesRealtime, hydrateRealtimeIssueRow } from '@/lib/realtime-issues';
 import { Issue, AuditVerdict } from '@/types';
 import { Camera, CheckCircle2, Sparkles, ArrowLeft, Upload, ShieldCheck } from 'lucide-react';
 import { fileToCompressedBase64 } from '@/lib/utils';
@@ -55,6 +56,28 @@ export function UpdateProgressPage() {
       }
     }
     load();
+
+    const unsubscribe = subscribeToIssuesRealtime({
+      channelName: `official-update-${issueId || 'active'}`,
+      onPayload: (payload) => {
+        if (payload.eventType === 'UPDATE' && payload.new?.id === issueId) {
+          setIssue((prev) =>
+            prev
+              ? hydrateRealtimeIssueRow(payload.new as Record<string, unknown>, {
+                  existingIssue: prev,
+                })
+              : prev
+          );
+        }
+      },
+      onEnrichedIssue: (fullIssue) => {
+        if (fullIssue.id === issueId) {
+          setIssue(fullIssue);
+        }
+      },
+    });
+
+    return unsubscribe;
   }, [issueId]);
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -107,11 +130,17 @@ export function UpdateProgressPage() {
         if (uploaded) mediaUrl = uploaded;
       }
 
+      if (mediaUrl) {
+        await addIssueMedia(issue.id, mediaUrl, 'after');
+      }
+
       const newStatus = auditResult?.verdict === 'Resolved' ? 'Verified Closed' : 'Repair Claimed';
       await updateIssueStatus(
         issue.id,
         newStatus,
-        `Official repair logged: ${workNotes || 'Restoration verified with photo evidence.'}`
+        `Official repair logged: ${workNotes || 'Restoration verified with photo evidence.'}`,
+        auditResult?.verdict ?? null,
+        auditResult?.confidence ?? null
       );
       navigate('/official');
     } catch (err) {

@@ -1,7 +1,18 @@
-import { useState, useEffect } from 'react';
-import { Card, Button, Badge, SeverityBadge, StatusBadge, Spinner } from '@/components/ui/shared';
-import { fetchDashboardStats, fetchIssues, updateIssueStatus } from '@/lib/data-service';
-import { Issue, DashboardStats } from '@/types';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Card, Button, SeverityBadge, StatusBadge, Spinner } from '@/components/ui/shared';
+import {
+  fetchAssets,
+  fetchAuthorities,
+  fetchIssues,
+  updateIssueStatus,
+} from '@/lib/data-service';
+import {
+  applyRealtimeIssueEvent,
+  computeStatsFromIssues,
+  RealtimeConnectionStatus,
+  subscribeToIssuesRealtime,
+} from '@/lib/realtime-issues';
+import { Asset, Authority, Issue, DashboardStats, IssueStatus } from '@/types';
 import { Link } from 'react-router-dom';
 import {
   Layers,
@@ -9,41 +20,122 @@ import {
   CheckCircle2,
   Clock,
   Camera,
-  ExternalLink,
   Filter,
   RefreshCw,
   Mail,
+  Radio,
 } from 'lucide-react';
 import { draftAuthorityNotice } from '@/lib/ai-service';
 
 export function OfficialDashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [authorities, setAuthorities] = useState<Authority[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [selectedNotice, setSelectedNotice] = useState<{ subject: string; body: string } | null>(null);
+  const [zoneFilter, setZoneFilter] = useState('all');
+  const [selectedNotice, setSelectedNotice] = useState<{ subject: string; body: string } | null>(
+    null
+  );
+  const [realtimeStatus, setRealtimeStatus] =
+    useState<RealtimeConnectionStatus>('CONNECTING');
+  const [liveAlert, setLiveAlert] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const assetsRef = useRef<Asset[]>([]);
+  const authoritiesRef = useRef<Authority[]>([]);
+
+  useEffect(() => {
+    assetsRef.current = assets;
+  }, [assets]);
+
+  useEffect(() => {
+    authoritiesRef.current = authorities;
+  }, [authorities]);
+
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, i] = await Promise.all([fetchDashboardStats(), fetchIssues()]);
-      setStats(s);
-      setIssues(i);
+      const [fetchedAssets, fetchedIssues, fetchedAuthorities] = await Promise.all([
+        fetchAssets(),
+        fetchIssues(),
+        fetchAuthorities(),
+      ]);
+      setAssets(fetchedAssets);
+      setIssues(fetchedIssues);
+      setAuthorities(fetchedAuthorities);
+      setStats(computeStatsFromIssues(fetchedIssues, fetchedAssets.length));
     } catch (err) {
       console.error('Failed to load dashboard:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
-  const handleStatusChange = async (issueId: string, newStatus: any) => {
+  // Live Supabase Realtime subscription on public.issues (INSERT, UPDATE, DELETE)
+  useEffect(() => {
+    const unsubscribe = subscribeToIssuesRealtime({
+      channelName: 'official-dashboard-issues',
+      onStatusChange: setRealtimeStatus,
+      onPayload: (payload) => {
+        setIssues((prev) => {
+          const { nextIssues, affectedIssue } = applyRealtimeIssueEvent(prev, payload, {
+            assets: assetsRef.current,
+            authorities: authoritiesRef.current,
+          });
+          setStats(computeStatsFromIssues(nextIssues, assetsRef.current.length || 8));
+
+          if (payload.eventType === 'INSERT' && affectedIssue) {
+            const zoneLabel =
+              affectedIssue.authority?.ward_name?.split('(')[0]?.trim() || 'BBMP Bengaluru';
+            setLiveAlert(
+              `Live citizen intake: ${affectedIssue.category} (S${affectedIssue.severity}) routed to ${zoneLabel}`
+            );
+          } else if (payload.eventType === 'UPDATE' && affectedIssue) {
+            setLiveAlert(
+              `Ticket STP-${affectedIssue.id.slice(0, 6).toUpperCase()} updated to ${affectedIssue.status}`
+            );
+          }
+          return nextIssues;
+        });
+      },
+      onEnrichedIssue: (fullIssue) => {
+        setIssues((prev) => {
+          const nextIssues = prev.map((item) => (item.id === fullIssue.id ? fullIssue : item));
+          setStats(computeStatsFromIssues(nextIssues, assetsRef.current.length || 8));
+          return nextIssues;
+        });
+      },
+    });
+
+    // Also listen for cross-tab localStorage updates during offline/demo testing
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === 'still_point_custom_issues_v2') {
+        loadData();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [loadData]);
+
+  const handleStatusChange = async (issueId: string, newStatus: IssueStatus) => {
     try {
       await updateIssueStatus(issueId, newStatus, 'Status updated via Official Console');
-      await loadData();
+      setIssues((prev) => {
+        const nextIssues = prev.map((i) =>
+          i.id === issueId ? { ...i, status: newStatus, updated_at: new Date().toISOString() } : i
+        );
+        setStats(computeStatsFromIssues(nextIssues, assets.length || 8));
+        return nextIssues;
+      });
     } catch (err) {
       console.error('Failed to update status:', err);
     }
@@ -56,22 +148,52 @@ export function OfficialDashboardPage() {
 
   const filteredIssues = issues.filter((issue) => {
     if (statusFilter !== 'all' && issue.status !== statusFilter) return false;
+    if (zoneFilter !== 'all' && issue.authority_id !== zoneFilter) return false;
     return true;
   });
+
+  const computedStats = stats ?? computeStatsFromIssues(issues, assets.length);
+  const slaCompliancePct =
+    issues.length > 0
+      ? Math.max(
+          0,
+          Math.round(((issues.length - computedStats.sla_breaches) / issues.length) * 1000) / 10
+        )
+      : 100;
 
   return (
     <div className="space-y-8">
       {/* Ward Operator Header */}
       <div className="bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#26302A] text-white text-xs font-semibold mb-2">
-            <span>BBMP East Zone (Indiranagar / MG Road) Jurisdiction</span>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-[#26302A] text-white text-xs font-semibold">
+              <span>BBMP Bengaluru (8 Official Municipal Zones)</span>
+            </div>
+            <div
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border ${
+                realtimeStatus === 'SUBSCRIBED'
+                  ? 'bg-[#15803D]/10 text-[#15803D] border-[#15803D]/30'
+                  : 'bg-[#F6F4EF] text-[#5E6F63] border-[#E4E0D6]'
+              }`}
+            >
+              <Radio
+                className={`w-3 h-3 ${realtimeStatus === 'SUBSCRIBED' ? 'animate-pulse' : ''}`}
+              />
+              <span>
+                {realtimeStatus === 'SUBSCRIBED'
+                  ? 'Realtime Sync Live'
+                  : realtimeStatus === 'CONNECTING'
+                    ? 'Connecting Realtime...'
+                    : 'Realtime Standby'}
+              </span>
+            </div>
           </div>
           <h1 className="text-2xl font-serif font-bold text-[#26302A]">
             Municipal Works Command Console
           </h1>
           <p className="text-sm text-[#5E6F63] mt-0.5">
-            Real-time field ticket intake, deterministic contractor SLA dispatch, and AI verified repair audits.
+            Real-time field ticket intake from Web &amp; Mobile citizens, deterministic 8-zone BBMP SLA dispatch, and AI verified repair audits.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -93,6 +215,23 @@ export function OfficialDashboardPage() {
         </div>
       </div>
 
+      {/* Live Realtime Incoming Notification Banner */}
+      {liveAlert && (
+        <div className="p-3.5 px-5 rounded-xl bg-[#15803D]/10 border border-[#15803D]/30 flex items-center justify-between gap-3 text-xs font-semibold text-[#15803D]">
+          <div className="flex items-center gap-2">
+            <Radio className="w-4 h-4 animate-pulse shrink-0" />
+            <span>{liveAlert}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveAlert(null)}
+            className="text-[#15803D] hover:underline text-[11px]"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-6 bg-white border-[#E4E0D6] shadow-sm">
@@ -105,7 +244,7 @@ export function OfficialDashboardPage() {
             </div>
           </div>
           <p className="text-3xl font-serif font-bold text-[#26302A] mt-2">
-            {stats?.total_assets || 8}
+            {computedStats.total_assets}
           </p>
           <span className="text-xs text-[#5E6F63] mt-1 block">
             Roads, footpaths, bridges under surveillance
@@ -122,7 +261,7 @@ export function OfficialDashboardPage() {
             </div>
           </div>
           <p className="text-3xl font-serif font-bold text-[#26302A] mt-2">
-            {stats?.open_issues || 5}
+            {computedStats.open_issues}
           </p>
           <span className="text-xs text-[#C58A66] font-semibold mt-1 block">
             Requires engineering crew assignment
@@ -139,7 +278,7 @@ export function OfficialDashboardPage() {
             </div>
           </div>
           <p className="text-3xl font-serif font-bold text-[#15803D] mt-2">
-            {stats?.verified_repairs || 3}
+            {computedStats.verified_repairs}
           </p>
           <span className="text-xs text-[#5E6F63] mt-1 block">
             Validated by AI paired photo audit
@@ -156,10 +295,16 @@ export function OfficialDashboardPage() {
             </div>
           </div>
           <p className="text-3xl font-serif font-bold text-[#26302A] mt-2">
-            94.8%
+            {slaCompliancePct}%
           </p>
-          <span className="text-xs text-[#15803D] font-medium mt-1 block">
-            Zero critical breaches this period
+          <span
+            className={`text-xs font-medium mt-1 block ${
+              computedStats.sla_breaches === 0 ? 'text-[#15803D]' : 'text-[#A84835]'
+            }`}
+          >
+            {computedStats.sla_breaches === 0
+              ? 'Zero critical breaches this period'
+              : `${computedStats.sla_breaches} SLA breach(es) escalated`}
           </span>
         </Card>
       </div>
@@ -172,12 +317,25 @@ export function OfficialDashboardPage() {
               Prioritized Ward Ticket Intake Queue
             </h3>
             <p className="text-xs text-[#5E6F63] mt-0.5">
-              Ranked by severity and statutory SLA remaining countdown.
+              Ranked by intake timestamp and statutory SLA remaining countdown. Updates automatically in real time.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Filter className="w-4 h-4 text-[#5E6F63]" />
+            <select
+              value={zoneFilter}
+              onChange={(e) => setZoneFilter(e.target.value)}
+              className="text-xs font-semibold bg-[#F6F4EF] border border-[#E4E0D6] px-3 py-1.5 rounded-xl text-[#26302A] focus:outline-none"
+            >
+              <option value="all">All 8 BBMP Zones</option>
+              {authorities.map((auth) => (
+                <option key={auth.id} value={auth.id}>
+                  {auth.ward_name.split('(')[0].trim()}
+                </option>
+              ))}
+            </select>
+
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
@@ -187,6 +345,7 @@ export function OfficialDashboardPage() {
               <option value="Reported">Reported</option>
               <option value="In Progress">In Progress</option>
               <option value="Repair Claimed">Repair Claimed</option>
+              <option value="Escalated">Escalated</option>
               <option value="Verified Closed">Verified Closed</option>
             </select>
           </div>
@@ -203,7 +362,8 @@ export function OfficialDashboardPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-[#F6F4EF] border-b border-[#E4E0D6] text-xs font-bold uppercase tracking-wider text-[#5E6F63]">
                 <tr>
-                  <th className="py-3 px-6">ID & Asset</th>
+                  <th className="py-3 px-6">ID &amp; Asset</th>
+                  <th className="py-3 px-6">BBMP Zone</th>
                   <th className="py-3 px-6">Defect Category</th>
                   <th className="py-3 px-6">Severity</th>
                   <th className="py-3 px-6">Status</th>
@@ -221,6 +381,9 @@ export function OfficialDashboardPage() {
                       <div className="font-semibold text-sm text-[#26302A] line-clamp-1">
                         {issue.asset?.name || 'Arterial Corridor'}
                       </div>
+                    </td>
+                    <td className="py-4 px-6 text-xs text-[#5E6F63] font-medium">
+                      {issue.authority?.ward_name?.split('(')[0]?.trim() || 'BBMP Bengaluru'}
                     </td>
                     <td className="py-4 px-6 font-medium text-xs text-[#26302A]">
                       {issue.category}

@@ -111,6 +111,22 @@ export interface Outbox {
 
 // ==================== AI Schema Types ====================
 
+export interface BoundingBox {
+  xmin: number;
+  ymin: number;
+  xmax: number;
+  ymax: number;
+}
+
+export interface DefectDetection {
+  label: string;
+  mapped_category: DefectCategory;
+  confidence: number;
+  severity: number;
+  box?: BoundingBox;
+  source: 'grounding_dino' | 'qwen3_vl' | 'gemini_vision' | 'deterministic_engine';
+}
+
 export interface AIReportResult {
   defect_category: DefectCategory;
   severity: number;
@@ -120,12 +136,18 @@ export interface AIReportResult {
   description?: string;
   suggested_action?: string;
   repair_urgency?: string;
+  detections?: DefectDetection[];
+  vision_model?: string;
+  provider?: 'render_proxy' | 'vercel_api' | 'grounding_dino' | 'groq' | 'gemini_vision' | 'deterministic_engine';
 }
 
 export interface AIAuditResult {
   verdict: AuditVerdict;
   confidence: number;
   reasoning: string;
+  recommendations?: string;
+  vision_model?: string;
+  provider?: 'render_proxy' | 'vercel_api' | 'groq' | 'gemini_vision' | 'deterministic_engine';
 }
 
 export interface AIEmailDraft {

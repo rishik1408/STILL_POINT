@@ -38,7 +38,7 @@ export function OfficialLayout() {
                 {profile?.full_name || 'Ward Executive Engineer'}
               </p>
               <p className="text-[11px] text-[#A3AD9C] truncate">
-                BBMP East Zone (Indiranagar / MG Road)
+                BBMP Bengaluru — 8 Municipal Zones
               </p>
             </div>
           </div>

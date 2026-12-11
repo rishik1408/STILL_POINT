@@ -270,7 +270,7 @@ export async function detectWithGroundingDino(
 }
 
 /**
- * Stage 3 Fallback: Gemini Vision multimodal analysis (gemini-2.5-flash)
+ * Stage 3 Fallback: Gemini Vision multimodal analysis (gemini-3.5-flash-lite)
  * when Vision Transformer API keys are absent or unavailable.
  */
 export async function callGeminiVisionFallback(
@@ -319,7 +319,7 @@ Return ONLY valid JSON:
   const timeoutId = setTimeout(() => controller.abort(), 12000);
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(options.geminiApiKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(options.geminiApiKey)}`;
     const response = await fetchFn(endpoint, {
       method: 'POST',
       signal: controller.signal,
@@ -403,7 +403,7 @@ Return ONLY valid JSON:
           ? parsed.suggested_action
           : 'Dispatch BBMP ward maintenance crew for repair.',
       detections,
-      vision_model: 'gemini-2.5-flash',
+      vision_model: 'gemini-3.5-flash-lite',
       provider: 'gemini_vision',
     };
   } catch {

@@ -20,6 +20,11 @@ import {
 } from '@/types';
 import { geoToLatLng } from '@/lib/utils';
 import { MOCK_AUTHORITIES, MOCK_ASSETS, MOCK_ISSUES, MOCK_DASHBOARD_STATS } from '@/lib/mock-data';
+import {
+  BBMP_8_AUTHORITIES,
+  isPointInZonePolygon,
+  resolveBBMPZone,
+} from '@/lib/bbmp-zones';
 
 // Filter interface for issue queries
 export interface IssueFilter {
@@ -78,30 +83,10 @@ export function extractCoordinates(geom: unknown): { lat: number; lng: number } 
 }
 
 /**
- * Point-in-polygon ray casting check for GeoJSON Polygon
+ * Point-in-polygon ray casting check for GeoJSON Polygon or WKT POLYGON
  */
 export function isPointInPolygon(lng: number, lat: number, polygonGeom: unknown): boolean {
-  if (!polygonGeom) return false;
-  let ring: number[][] | null = null;
-
-  if (typeof polygonGeom === 'object' && polygonGeom !== null) {
-    const geo = polygonGeom as { type?: string; coordinates?: number[][][] };
-    if (Array.isArray(geo.coordinates) && Array.isArray(geo.coordinates[0])) {
-      ring = geo.coordinates[0];
-    }
-  }
-
-  if (!ring || ring.length < 3) return false;
-
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    const intersect =
-      yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
+  return isPointInZonePolygon(lng, lat, polygonGeom);
 }
 
 /**
@@ -383,10 +368,15 @@ export async function createIssue(
     ? MOCK_ASSETS.find((a) => a.id === data.asset_id) || findNearestAsset(data.lat, data.lng)
     : findNearestAsset(data.lat, data.lng);
 
-  // 2. Resolve target authority
+  // 2. Resolve target authority deterministically across all 8 official BBMP zones
   const targetAuthority = data.authority_id
-    ? MOCK_AUTHORITIES.find((a) => a.id === data.authority_id) || targetAsset.authority || MOCK_AUTHORITIES[0]
-    : targetAsset.authority || MOCK_AUTHORITIES[0];
+    ? BBMP_8_AUTHORITIES.find((a) => a.id === data.authority_id) ||
+      (data.lat !== undefined && data.lng !== undefined
+        ? resolveBBMPZone(data.lat, data.lng)
+        : targetAsset.authority || BBMP_8_AUTHORITIES[0])
+    : data.lat !== undefined && data.lng !== undefined
+      ? resolveBBMPZone(data.lat, data.lng)
+      : targetAsset.authority || BBMP_8_AUTHORITIES[0];
 
   const newIssueId = `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const slaDue =
@@ -397,7 +387,7 @@ export async function createIssue(
   const localIssue: Issue = {
     id: newIssueId,
     asset_id: targetAsset.id,
-    reported_by: data.reported_by || 'citizen-anonymous',
+    reported_by: data.reported_by || null,
     authority_id: targetAuthority.id,
     category: data.category,
     severity: data.severity,
@@ -440,15 +430,15 @@ export async function createIssue(
     ],
   };
 
-  // Always save to persistent local cache immediately
-  saveStoredCustomIssue(localIssue);
-
-  // Attempt Supabase insert
+  // Attempt live Supabase insert first so Realtime broadcasts the canonical UUID immediately
   try {
     const supabase = createClient();
+    const { data: authData } = await supabase.auth.getUser();
+    const authenticatedUserId = authData.user?.id || null;
+
     const insertPayload: Record<string, unknown> = {
       asset_id: targetAsset.id,
-      reported_by: data.reported_by || null,
+      reported_by: authenticatedUserId,
       authority_id: targetAuthority.id,
       category: data.category,
       severity: data.severity,
@@ -471,26 +461,35 @@ export async function createIssue(
 
     if (!insertError && inserted) {
       localIssue.id = inserted.id;
+      localIssue.reported_by = authenticatedUserId;
       if (data.media_url) {
-        await supabase.from('media').insert({
+        const mediaPayload: Record<string, unknown> = {
           issue_id: inserted.id,
           file_url: data.media_url,
           stage: data.media_stage || 'before',
           captured_at: new Date().toISOString(),
-        });
+        };
+        if (data.lat !== undefined && data.lng !== undefined) {
+          mediaPayload.exif_geom = `POINT(${data.lng} ${data.lat})`;
+        }
+        await supabase.from('media').insert(mediaPayload);
       }
       await supabase.from('status_updates').insert({
         issue_id: inserted.id,
         prev_status: null,
         new_status: data.status || 'Reported',
         notes: data.initial_notes || 'Defect reported by citizen.',
-        updated_by: data.reported_by || null,
+        updated_by: authenticatedUserId,
       });
       saveStoredCustomIssue(localIssue);
+      return { success: true, issue: localIssue };
     }
   } catch (err) {
     console.warn('[data-service] Remote insert skipped, saved locally:', err);
   }
+
+  // Fallback to persistent local cache when offline or unauthenticated
+  saveStoredCustomIssue(localIssue);
 
   return {
     success: true,
@@ -500,7 +499,7 @@ export async function createIssue(
 
 /**
  * 4. fetchAuthorities: queries authorities table.
- * If empty, returns [].
+ * Returns all 8 official BBMP zones cleanly even if remote seed has fewer rows.
  */
 export async function fetchAuthorities(): Promise<Authority[]> {
   try {
@@ -510,14 +509,14 @@ export async function fetchAuthorities(): Promise<Authority[]> {
       .select('*')
       .order('ward_name', { ascending: true });
 
-    if (error || !data || !Array.isArray(data) || data.length === 0) {
-      return MOCK_AUTHORITIES;
+    if (error || !data || !Array.isArray(data) || data.length < 8) {
+      return BBMP_8_AUTHORITIES;
     }
 
     return data as Authority[];
   } catch (err) {
     console.error('[data-service] fetchAuthorities error:', err);
-    return MOCK_AUTHORITIES;
+    return BBMP_8_AUTHORITIES;
   }
 }
 
@@ -689,50 +688,44 @@ export async function fetchDashboardStats(): Promise<DashboardStats> {
 }
 
 /**
- * Deterministically routes a GPS lat/lng to the responsible municipal authority.
- * Uses Supabase PostGIS RPC route_issue_to_authority with client-side ray-casting fallback.
- */
-/**
- * Instant Deterministic PostGIS Ward Routing
- * Evaluates spatial polygon containment or closest municipal ward in < 5ms.
- * Guaranteed instantaneous response with zero UI blocking.
+ * Instant Deterministic 8-Zone BBMP Spatial Ward Routing
+ * Evaluates exact point-in-polygon containment across all 8 official Bengaluru BBMP zones
+ * (East, South, Mahadevapura, West, Yelahanka, Bommanahalli, Dasarahalli, Rajarajeshwari Nagar)
+ * with nearest zone centroid fallback only for coordinates outside the outer city ring.
  */
 export async function routeIssueToAuthority(lat: number, lng: number): Promise<Authority> {
-  // 1. Instant check against valid ward polygons
-  for (const auth of MOCK_AUTHORITIES) {
-    if (auth.ward_polygon && isPointInPolygon(lng, lat, auth.ward_polygon)) {
-      return auth;
-    }
-  }
-
-  // 2. Centroid distance matching if coordinates fall slightly outside polygon boundaries
-  const wardCentroids: Record<string, { lat: number; lng: number }> = {
-    'a1000000-0000-0000-0000-000000000001': { lat: 12.9719, lng: 77.6412 }, // BBMP East (Indiranagar / MG Road)
-    'a2000000-0000-0000-0000-000000000002': { lat: 12.9352, lng: 77.6245 }, // BBMP South (Koramangala / HSR / Jayanagar)
-    'a3000000-0000-0000-0000-000000000003': { lat: 12.9569, lng: 77.6983 }, // BBMP Mahadevapura (Bellandur / Whitefield)
-    'a4000000-0000-0000-0000-000000000004': { lat: 12.9961, lng: 77.5532 }, // BBMP West (Malleshwaram / Rajajinagar)
-  };
-
-  let bestAuth = MOCK_AUTHORITIES[0];
-  let minDistance = Infinity;
-
-  for (const auth of MOCK_AUTHORITIES) {
-    const center = wardCentroids[auth.id];
-    if (center) {
-      const d = Math.hypot(lat - center.lat, lng - center.lng);
-      if (d < minDistance) {
-        minDistance = d;
-        bestAuth = auth;
-      }
-    }
-  }
-
-  return bestAuth;
+  return resolveBBMPZone(lat, lng, BBMP_8_AUTHORITIES);
 }
 
 export async function uploadMediaFile(file: File, folder = 'issues'): Promise<string | null> {
   const res = await uploadMedia(file, folder);
   return res.publicUrl || null;
+}
+
+/**
+ * Persists a media row (e.g. official 'after' repair photo) to public.media
+ */
+export async function addIssueMedia(
+  issueId: string,
+  fileUrl: string,
+  stage: MediaStage
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const supabase = createClient();
+    const { error } = await supabase.from('media').insert({
+      issue_id: issueId,
+      file_url: fileUrl,
+      stage,
+      captured_at: new Date().toISOString(),
+    });
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to insert media record',
+    };
+  }
 }
 
 /**

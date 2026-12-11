@@ -12,6 +12,7 @@ import {
   URBAN_DEFECT_LABELS,
 } from '@/lib/ai-service';
 import { BBMP_FALLBACK_AUTHORITIES } from '@/lib/bbmp-fallback';
+import { resolveBBMPZone } from '@/lib/bbmp-zones';
 import { isPointInPolygon } from '@/lib/data-service';
 import { DEFAULT_COORDINATES, MAP_DEFAULT_CENTER } from '@/theme/tokens';
 
@@ -31,10 +32,19 @@ describe('STILL POINT Vision Transformer & AI Service (Bengaluru BBMP)', () => {
     ]);
   });
 
-  it('routes Bengaluru coordinates inside BBMP ward polygons via ray-casting', () => {
+  it('routes representative Bengaluru coordinates deterministically across all 8 BBMP zones', () => {
+    expect(BBMP_FALLBACK_AUTHORITIES).toHaveLength(8);
+    expect(resolveBBMPZone(12.9077, 77.482).ward_name).toContain('Rajarajeshwari Nagar');
+    expect(resolveBBMPZone(12.9698, 77.75).ward_name).toContain('Mahadevapura');
+    expect(resolveBBMPZone(12.9719, 77.6412).ward_name).toContain('East');
+    expect(resolveBBMPZone(12.9279, 77.5838).ward_name).toContain('South');
+    expect(resolveBBMPZone(13.1007, 77.5963).ward_name).toContain('Yelahanka');
+    expect(resolveBBMPZone(12.901, 77.6189).ward_name).toContain('Bommanahalli');
+    expect(resolveBBMPZone(13.0448, 77.5126).ward_name).toContain('Dasarahalli');
+    expect(resolveBBMPZone(13.0031, 77.5712).ward_name).toContain('West');
+
     const eastZone = BBMP_FALLBACK_AUTHORITIES[0];
     const southZone = BBMP_FALLBACK_AUTHORITIES[1];
-
     expect(isPointInPolygon(77.6408, 12.9784, eastZone.ward_polygon)).toBe(true);
     expect(isPointInPolygon(77.6245, 12.9279, southZone.ward_polygon)).toBe(true);
     expect(isPointInPolygon(77.6245, 12.9279, eastZone.ward_polygon)).toBe(false);
@@ -156,7 +166,7 @@ describe('STILL POINT Vision Transformer & AI Service (Bengaluru BBMP)', () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(String(mockFetch.mock.calls[0][0])).toContain(
-      'generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+      'generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent'
     );
     expect(result.provider).toBe('gemini_vision');
     expect(result.defect_category).toBe('Lighting Failure');

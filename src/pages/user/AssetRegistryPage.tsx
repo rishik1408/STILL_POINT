@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Card, Input, Select, Badge, Button, Spinner, SeverityBadge } from '@/components/ui/shared';
 import { fetchAssets, fetchIssues } from '@/lib/data-service';
+import { applyRealtimeIssueEvent, subscribeToIssuesRealtime } from '@/lib/realtime-issues';
 import { MOCK_ASSETS, MOCK_ISSUES } from '@/lib/mock-data';
 import { Asset, Issue } from '@/types';
 import {
@@ -52,6 +53,18 @@ export function AssetRegistryPage() {
       }
     }
     load();
+
+    const unsubscribe = subscribeToIssuesRealtime({
+      channelName: 'registry-issues-live',
+      onPayload: (payload) => {
+        setIssues((prev) => applyRealtimeIssueEvent(prev, payload).nextIssues);
+      },
+      onEnrichedIssue: (fullIssue) => {
+        setIssues((prev) => prev.map((item) => (item.id === fullIssue.id ? fullIssue : item)));
+      },
+    });
+
+    return unsubscribe;
   }, []);
 
   const toggleExpandAsset = (assetId: string) => {
@@ -173,9 +186,9 @@ export function AssetRegistryPage() {
             BBMP Zones
           </span>
           <p className="text-2xl font-serif font-bold text-[#26302A] mt-1">
-            4 Zones
+            8 Zones
           </p>
-          <span className="text-[10px] text-[#5E6F63]">East, South, Mahadevapura, West</span>
+          <span className="text-[10px] text-[#5E6F63]">East, West, South, Yelahanka, Mahadevapura, Bommanahalli, Dasarahalli, RR Nagar</span>
         </div>
       </div>
 

@@ -1,9 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { MapView } from '@/components/map/MapView';
 import { AssetDetailSlideOver } from '@/components/map/AssetDetailSlideOver';
 import { fetchAssets, fetchIssues, fetchAuthorities } from '@/lib/data-service';
+import {
+  applyRealtimeIssueEvent,
+  RealtimeConnectionStatus,
+  subscribeToIssuesRealtime,
+} from '@/lib/realtime-issues';
 import { Asset, Issue, Authority } from '@/types';
-import { RefreshCw } from 'lucide-react';
+import { Radio, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/shared';
 import { MAP_DEFAULT_CENTER } from '@/lib/constants';
 
@@ -15,8 +20,21 @@ export function OfficialMapPage() {
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [isSlideOverOpen, setIsSlideOverOpen] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] =
+    useState<RealtimeConnectionStatus>('CONNECTING');
 
-  const loadData = async () => {
+  const assetsRef = useRef<Asset[]>([]);
+  const authoritiesRef = useRef<Authority[]>([]);
+
+  useEffect(() => {
+    assetsRef.current = assets;
+  }, [assets]);
+
+  useEffect(() => {
+    authoritiesRef.current = authorities;
+  }, [authorities]);
+
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [a, i, auths] = await Promise.all([
@@ -32,21 +50,57 @@ export function OfficialMapPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  // Live Supabase Realtime sync for Official Dispatch Map
+  useEffect(() => {
+    const unsubscribe = subscribeToIssuesRealtime({
+      channelName: 'official-map-issues',
+      onStatusChange: setRealtimeStatus,
+      onPayload: (payload) => {
+        setIssues((prev) => {
+          const { nextIssues } = applyRealtimeIssueEvent(prev, payload, {
+            assets: assetsRef.current,
+            authorities: authoritiesRef.current,
+          });
+          return nextIssues;
+        });
+      },
+      onEnrichedIssue: (fullIssue) => {
+        setIssues((prev) => prev.map((item) => (item.id === fullIssue.id ? fullIssue : item)));
+      },
+    });
+
+    return unsubscribe;
   }, []);
 
   return (
     <div className="space-y-6">
       <div className="bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-serif font-bold text-[#26302A]">
-            Ward Dispatch & Field Crew Map
-          </h1>
+          <div className="flex items-center gap-2 mb-1">
+            <h1 className="text-2xl font-serif font-bold text-[#26302A]">
+              Ward Dispatch &amp; Field Crew Map
+            </h1>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                realtimeStatus === 'SUBSCRIBED'
+                  ? 'bg-[#15803D]/10 text-[#15803D] border-[#15803D]/30'
+                  : 'bg-[#F6F4EF] text-[#5E6F63] border-[#E4E0D6]'
+              }`}
+            >
+              <Radio
+                className={`w-3 h-3 ${realtimeStatus === 'SUBSCRIBED' ? 'animate-pulse' : ''}`}
+              />
+              {realtimeStatus === 'SUBSCRIBED' ? 'Live Sync' : 'Standby'}
+            </span>
+          </div>
           <p className="text-sm text-[#5E6F63] mt-1">
-            BBMP Bengaluru spatial zone boundaries with live status of reported vs. resolved tickets.
+            All 8 official BBMP Bengaluru spatial zones with real-time pins for reported and resolved citizen tickets.
           </p>
         </div>
         <Button
@@ -68,7 +122,7 @@ export function OfficialMapPage() {
             assets={assets}
             authorities={authorities}
             center={MAP_DEFAULT_CENTER}
-            zoom={12}
+            zoom={11}
             onSelectIssue={(issue: Issue) => {
               setSelectedIssue(issue);
               setSelectedAsset(issue.asset || null);

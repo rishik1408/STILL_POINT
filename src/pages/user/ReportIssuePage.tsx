@@ -46,13 +46,16 @@ const REAL_SAMPLE_DEFECTS = [
   },
 ];
 
-// Quick Bengaluru Landmark Presets
+// Quick Bengaluru Landmark Presets covering all 8 official BBMP Zones
 const BENGALURU_PRESETS = [
-  { name: 'MG Road / Vidhana Soudha', lat: 12.9716, lng: 77.5946, zone: 'BBMP East' },
-  { name: 'Indiranagar 100 Feet Rd', lat: 12.9719, lng: 77.6412, zone: 'BBMP East' },
-  { name: 'Koramangala Sony World', lat: 12.9352, lng: 77.6245, zone: 'BBMP South' },
-  { name: 'Bellandur EcoSpace ORR', lat: 12.9304, lng: 77.6784, zone: 'BBMP Mahadevapura' },
+  { name: 'Indiranagar 100 Ft Rd', lat: 12.9719, lng: 77.6412, zone: 'BBMP East' },
+  { name: 'Jayanagar 4th Block', lat: 12.9279, lng: 77.5838, zone: 'BBMP South' },
+  { name: 'Whitefield / ITPL', lat: 12.9698, lng: 77.7500, zone: 'BBMP Mahadevapura' },
   { name: 'Malleshwaram Sampige Rd', lat: 13.0031, lng: 77.5712, zone: 'BBMP West' },
+  { name: 'Yelahanka New Town', lat: 13.1007, lng: 77.5963, zone: 'BBMP Yelahanka' },
+  { name: 'HSR / Bommanahalli', lat: 12.9010, lng: 77.6189, zone: 'BBMP Bommanahalli' },
+  { name: 'Dasarahalli / Peenya', lat: 13.0448, lng: 77.5126, zone: 'BBMP Dasarahalli' },
+  { name: 'Kengeri / RR Nagar', lat: 12.9077, lng: 77.4820, zone: 'BBMP Rajarajeshwari Nagar' },
 ];
 
 export function ReportIssuePage() {
@@ -522,7 +525,7 @@ export function ReportIssuePage() {
                 Step 2: AI Defect Classification & Triage
               </h2>
               <p className="text-xs text-[#5E6F63]">
-                Processing via Groq Llama 3.3 / Gemini Civil Engineering Schema.
+                Processing via Groq Qwen3 Vision (qwen/qwen3.8-27b) with Gemini Vision fallback.
               </p>
             </div>
           </div>

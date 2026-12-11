@@ -7,6 +7,7 @@
 // ============================================================
 
 import { getCartoApiKey } from '@/lib/config';
+import { BBMP_8_AUTHORITIES, getZoneVisualStyle } from '@/lib/bbmp-zones';
 import {
   COLORS,
   DEFAULT_COORDINATES,
@@ -97,6 +98,9 @@ export interface SerializedMapPayload {
     id: string;
     ward_name: string;
     department_name: string;
+    short_name: string;
+    stroke_color: string;
+    fill_color: string;
     positions: [number, number][];
   }>;
 }
@@ -133,7 +137,10 @@ export function serializeMapData(
     lng: issue.lng ?? issue.asset?.lng ?? DEFAULT_COORDINATES.lng,
   }));
 
-  const serializedAuthorities = authorities
+  const activeAuthorities =
+    authorities && authorities.length >= 8 ? authorities : BBMP_8_AUTHORITIES;
+
+  const serializedAuthorities = activeAuthorities
     .map((auth) => {
       const poly = auth.ward_polygon as { coordinates?: number[][][] } | null;
       if (!poly?.coordinates?.[0]) return null;
@@ -141,10 +148,14 @@ export function serializeMapData(
         lat,
         lng,
       ]);
+      const style = getZoneVisualStyle(auth.id, auth.ward_name);
       return {
         id: auth.id,
         ward_name: auth.ward_name,
         department_name: auth.department_name,
+        short_name: style.shortName,
+        stroke_color: style.strokeColor,
+        fill_color: style.fillColor,
         positions,
       };
     })
@@ -294,16 +305,23 @@ export function buildLeafletMapHtml(
         overlayGroup.clearLayers();
         if (!data) return;
 
-        // 1. Ward Polygons (matching src/components/map/MapView.tsx)
+        // 1. Official 8 BBMP Zone Polygons (matching src/components/map/MapView.tsx)
         (data.authorities || []).forEach(function (auth) {
           if (!auth.positions || auth.positions.length < 3) return;
-          L.polygon(auth.positions, {
-            color: '${COLORS.wardStroke}',
-            weight: 1.5,
-            fillColor: '${COLORS.wardFill}',
-            fillOpacity: 0.08,
-            dashArray: '4, 4'
+          var poly = L.polygon(auth.positions, {
+            color: auth.stroke_color || '${COLORS.wardStroke}',
+            weight: 1.75,
+            opacity: 0.75,
+            fillColor: auth.fill_color || '${COLORS.wardFill}',
+            fillOpacity: 0.09,
+            dashArray: '5, 4'
           }).addTo(overlayGroup);
+          if (auth.short_name) {
+            poly.bindTooltip('BBMP ' + auth.short_name, {
+              direction: 'center',
+              opacity: 0.85
+            });
+          }
         });
 
         // 2. Asset Markers

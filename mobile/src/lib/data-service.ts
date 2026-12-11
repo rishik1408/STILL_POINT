@@ -10,6 +10,11 @@ import {
   BBMP_FALLBACK_AUTHORITIES,
   BBMP_FALLBACK_ISSUES,
 } from '@/lib/bbmp-fallback';
+import {
+  BBMP_8_AUTHORITIES,
+  isPointInZonePolygon,
+  resolveBBMPZone,
+} from '@/lib/bbmp-zones';
 import { getSupabaseClient } from '@/lib/supabase';
 import { geoToLatLng } from '@/lib/utils';
 import {
@@ -80,30 +85,10 @@ export function extractCoordinates(geom: unknown): { lat: number; lng: number } 
 }
 
 /**
- * Point-in-polygon ray casting check for GeoJSON Polygon
+ * Point-in-polygon ray casting check for GeoJSON Polygon or WKT POLYGON
  */
 export function isPointInPolygon(lng: number, lat: number, polygonGeom: unknown): boolean {
-  if (!polygonGeom) return false;
-  let ring: number[][] | null = null;
-
-  if (typeof polygonGeom === 'object' && polygonGeom !== null) {
-    const geo = polygonGeom as { type?: string; coordinates?: number[][][] };
-    if (Array.isArray(geo.coordinates) && Array.isArray(geo.coordinates[0])) {
-      ring = geo.coordinates[0];
-    }
-  }
-
-  if (!ring || ring.length < 3) return false;
-
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    const intersect =
-      yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
+  return isPointInZonePolygon(lng, lat, polygonGeom);
 }
 
 function normalizeAsset(row: Record<string, unknown>): Asset {
@@ -306,21 +291,21 @@ export async function fetchAuthorities(): Promise<Authority[]> {
       .select('*')
       .order('ward_name', { ascending: true });
 
-    if (error || !data || !Array.isArray(data) || data.length === 0) {
+    if (error || !data || !Array.isArray(data) || data.length < 8) {
       if (error) console.warn('[mobile data-service] fetchAuthorities warning:', error.message);
-      return BBMP_FALLBACK_AUTHORITIES;
+      return BBMP_8_AUTHORITIES;
     }
 
     return data as Authority[];
   } catch (err) {
     console.error('[mobile data-service] fetchAuthorities error:', err);
-    return BBMP_FALLBACK_AUTHORITIES;
+    return BBMP_8_AUTHORITIES;
   }
 }
 
 /**
- * Deterministically routes GPS lat/lng to municipal ward authority via PostGIS RPC,
- * falling back to client-side polygon ray-casting across Supabase or BBMP wards.
+ * Deterministically routes GPS lat/lng to one of the 8 official BBMP zones via PostGIS RPC,
+ * falling back to identical client-side 8-zone point-in-polygon routing.
  */
 export async function routeIssueToAuthority(
   lat: number,
@@ -349,21 +334,10 @@ export async function routeIssueToAuthority(
     }
 
     const authorities = await fetchAuthorities();
-    for (const auth of authorities) {
-      if (auth.ward_polygon && isPointInPolygon(lng, lat, auth.ward_polygon)) {
-        return auth;
-      }
-    }
-
-    return authorities.length > 0 ? authorities[0] : BBMP_FALLBACK_AUTHORITIES[0];
+    return resolveBBMPZone(lat, lng, authorities);
   } catch (err) {
     console.error('[mobile data-service] routeIssueToAuthority error:', err);
-    for (const auth of BBMP_FALLBACK_AUTHORITIES) {
-      if (auth.ward_polygon && isPointInPolygon(lng, lat, auth.ward_polygon)) {
-        return auth;
-      }
-    }
-    return BBMP_FALLBACK_AUTHORITIES[0];
+    return resolveBBMPZone(lat, lng, BBMP_8_AUTHORITIES);
   }
 }
 

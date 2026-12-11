@@ -5,11 +5,24 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Asset, Issue, Authority } from '@/types';
 import { SEVERITY_CONFIG, MAP_DEFAULT_CENTER } from '@/lib/constants';
-import { MOCK_AUTHORITIES } from '@/lib/mock-data';
+import { BBMP_8_AUTHORITIES, getZoneVisualStyle } from '@/lib/bbmp-zones';
+
+const CARTO_VOYAGER_BASE =
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+function getCartoApiKey(): string {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env;
+    return metaEnv?.VITE_CARTO_API_KEY?.trim() || '';
+  } catch {
+    return '';
+  }
+}
 
 // Custom SVG marker factory for Issues based on severity
 function createIssueIcon(severity: number, status: string) {
-  const color = SEVERITY_CONFIG[severity as 1 | 2 | 3 | 4]?.color || '#3B82F6';
+  const color = SEVERITY_CONFIG[severity as 1 | 2 | 3 | 4]?.color || '#5E6F63';
   const isCritical = severity === 4;
   const isClosed = status === 'Verified Closed';
 
@@ -106,73 +119,121 @@ export default function MapView({
   onSelectIssue,
   onSelectAsset,
   center = MAP_DEFAULT_CENTER,
-  zoom = 12,
+  zoom = 11,
 }: MapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
+  const overlayGroupRef = useRef<L.LayerGroup | null>(null);
 
+  // Initialize Leaflet map once on mount (prevents flicker on Realtime updates)
   useEffect(() => {
-    if (!mapContainerRef.current) return;
+    if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    // Initialize Leaflet map instance centered on Bengaluru
-    if (!mapInstanceRef.current) {
-      const map = L.map(mapContainerRef.current, {
-        zoomControl: true,
-        scrollWheelZoom: true,
-      }).setView(center, zoom);
+    const map = L.map(mapContainerRef.current, {
+      zoomControl: true,
+      scrollWheelZoom: true,
+    }).setView(center, zoom);
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const cartoKey = getCartoApiKey();
+    if (cartoKey) {
+      let swappedToOsm = false;
+      const cartoLayer = L.tileLayer(
+        `${CARTO_VOYAGER_BASE}?key=${encodeURIComponent(cartoKey)}`,
+        {
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attributions">CARTO</a>',
+          subdomains: 'abcd',
+          maxZoom: 19,
+        }
+      ).addTo(map);
+
+      cartoLayer.on('tileerror', () => {
+        if (swappedToOsm) return;
+        swappedToOsm = true;
+        map.removeLayer(cartoLayer);
+        L.tileLayer(OSM_TILE_URL, {
+          attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+          maxZoom: 19,
+        }).addTo(map);
+      });
+    } else {
+      L.tileLayer(OSM_TILE_URL, {
         attribution:
           '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         maxZoom: 19,
       }).addTo(map);
-
-      mapInstanceRef.current = map;
-    } else {
-      const map = mapInstanceRef.current;
-      const cur = map.getCenter();
-      // If current center is outside Bengaluru (>0.5 deg away), reset view to Bengaluru
-      if (Math.abs(cur.lat - center[0]) > 0.4 || Math.abs(cur.lng - center[1]) > 0.4) {
-        map.setView(center, zoom);
-      }
     }
 
+    overlayGroupRef.current = L.layerGroup().addTo(map);
+    mapInstanceRef.current = map;
+
+    return () => {
+      map.remove();
+      mapInstanceRef.current = null;
+      overlayGroupRef.current = null;
+    };
+  }, []);
+
+  // Re-center only if explicitly moved far away from Bengaluru
+  useEffect(() => {
     const map = mapInstanceRef.current;
+    if (!map) return;
+    const cur = map.getCenter();
+    if (Math.abs(cur.lat - center[0]) > 0.4 || Math.abs(cur.lng - center[1]) > 0.4) {
+      map.setView(center, zoom);
+    }
+  }, [center, zoom]);
 
-    // Clear existing markers/polygons except tile layers
-    map.eachLayer((layer) => {
-      if (!(layer instanceof L.TileLayer)) {
-        map.removeLayer(layer);
-      }
-    });
+  // Redraw BBMP 8-zone polygons, asset markers, and live issue pins on data change
+  useEffect(() => {
+    const overlayGroup = overlayGroupRef.current;
+    if (!overlayGroup) return;
 
-    // Draw municipal ward polygons (Fallback to BBMP Bengaluru zones)
+    overlayGroup.clearLayers();
+
+    // Always render all 8 official non-overlapping BBMP zones cleanly
     const activeAuthorities =
-      authorities && authorities.length > 0 ? authorities : MOCK_AUTHORITIES;
+      authorities && authorities.length >= 8 ? authorities : BBMP_8_AUTHORITIES;
 
     activeAuthorities.forEach((auth) => {
-      const poly = auth.ward_polygon as { coordinates?: number[][][] };
+      const poly = auth.ward_polygon as { coordinates?: number[][][] } | null;
       if (!poly?.coordinates?.[0]) return;
 
       const positions: [number, number][] = poly.coordinates[0].map(([lng, lat]) => [
         lat,
         lng,
       ]);
+      const style = getZoneVisualStyle(auth.id, auth.ward_name);
 
       const polygon = L.polygon(positions, {
-        color: '#1D4ED8',
-        weight: 1.5,
-        fillColor: '#3B82F6',
-        fillOpacity: 0.08,
-        dashArray: '4, 4',
-      }).addTo(map);
+        color: style.strokeColor,
+        weight: 1.75,
+        opacity: 0.75,
+        fillColor: style.fillColor,
+        fillOpacity: 0.09,
+        dashArray: '5, 4',
+      }).addTo(overlayGroup);
+
+      polygon.on('mouseover', () => {
+        polygon.setStyle({ fillOpacity: 0.18, weight: 2.5 });
+      });
+      polygon.on('mouseout', () => {
+        polygon.setStyle({ fillOpacity: 0.09, weight: 1.75 });
+      });
+
+      polygon.bindTooltip(`BBMP ${style.shortName}`, {
+        direction: 'center',
+        sticky: false,
+        opacity: 0.85,
+      });
 
       polygon.bindPopup(`
         <div style="font-family: system-ui, sans-serif; font-size: 12px; padding: 2px;">
-          <strong style="color: #0F172A; display: block; font-size: 13px;">${auth.ward_name}</strong>
-          <span style="color: #475569; display: block; margin-top: 2px;">${auth.department_name}</span>
+          <strong style="color: #26302A; display: block; font-size: 13px;">${auth.ward_name}</strong>
+          <span style="color: #5E6F63; display: block; margin-top: 2px;">${auth.department_name}</span>
           <span style="color: #64748B; font-size: 11px; display: block; margin-top: 4px;">Contact: ${auth.contact_name}</span>
-          <a href="mailto:${auth.email}" style="color: #1D4ED8; font-size: 11px; text-decoration: underline; margin-top: 2px; display: block;">${auth.email}</a>
+          <a href="mailto:${auth.email}" style="color: ${style.strokeColor}; font-size: 11px; text-decoration: underline; margin-top: 2px; display: block;">${auth.email}</a>
         </div>
       `);
     });
@@ -187,7 +248,7 @@ export default function MapView({
 
       const marker = L.marker([lat, lng], {
         icon: createAssetIcon(asset.asset_type, asset.condition_score),
-      }).addTo(map);
+      }).addTo(overlayGroup);
 
       marker.bindPopup(`
         <div style="font-family: system-ui, sans-serif; font-size: 12px; padding: 2px;">
@@ -211,7 +272,7 @@ export default function MapView({
 
       const marker = L.marker([lat, lng], {
         icon: createIssueIcon(issue.severity, issue.status),
-      }).addTo(map);
+      }).addTo(overlayGroup);
 
       const summary =
         issue.human_final_json?.technical_summary ||
@@ -233,15 +294,7 @@ export default function MapView({
         onSelectIssue?.(issue);
       });
     });
-
-    // Clean up on unmount
-    return () => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.remove();
-        mapInstanceRef.current = null;
-      }
-    };
-  }, [assets, issues, authorities, center, zoom, onSelectAsset, onSelectIssue]);
+  }, [assets, issues, authorities, onSelectAsset, onSelectIssue]);
 
   return (
     <div

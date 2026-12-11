@@ -4,98 +4,10 @@
 // ============================================================
 
 import { Authority, Asset, Issue, StatusUpdate, DashboardStats } from '@/types';
+import { BBMP_8_AUTHORITIES } from '@/lib/bbmp-zones';
 
-// 1. BBMP AUTHORITIES (4 Bengaluru Municipal Zones with valid PostGIS polygons)
-export const MOCK_AUTHORITIES: Authority[] = [
-  {
-    id: 'a1000000-0000-0000-0000-000000000001',
-    department_name: 'BBMP East Zone — Road Infrastructure Division',
-    ward_name: 'BBMP East (Indiranagar / MG Road / Halasuru)',
-    ward_polygon: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [77.6000, 12.9550],
-          [77.6550, 12.9550],
-          [77.6550, 12.9900],
-          [77.6000, 12.9900],
-          [77.6000, 12.9550],
-        ],
-      ],
-    },
-    contact_name: 'Er. K. Ramesh (Executive Engineer - East)',
-    email: 'ee.east@bbmp.gov.in',
-    phone: '+91-80-2297-5801',
-    portal_url: 'https://bbmp.gov.in/zone-east',
-    created_at: new Date(Date.now() - 90 * 86400000).toISOString(),
-  },
-  {
-    id: 'a2000000-0000-0000-0000-000000000002',
-    department_name: 'BBMP South Zone — Pedestrian & Corridor Maintenance',
-    ward_name: 'BBMP South (Koramangala / HSR Layout / Jayanagar)',
-    ward_polygon: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [77.5800, 12.9000],
-          [77.6500, 12.9000],
-          [77.6500, 12.9450],
-          [77.5800, 12.9450],
-          [77.5800, 12.9000],
-        ],
-      ],
-    },
-    contact_name: 'Er. Manjunath Swamy (Executive Engineer - South)',
-    email: 'ee.south@bbmp.gov.in',
-    phone: '+91-80-2297-5802',
-    portal_url: 'https://bbmp.gov.in/zone-south',
-    created_at: new Date(Date.now() - 90 * 86400000).toISOString(),
-  },
-  {
-    id: 'a3000000-0000-0000-0000-000000000003',
-    department_name: 'BBMP Mahadevapura Zone — Arterial Roads & Skywalks Wing',
-    ward_name: 'BBMP Mahadevapura (Bellandur ORR / Whitefield / Marathahalli)',
-    ward_polygon: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [77.6500, 12.9150],
-          [77.7500, 12.9150],
-          [77.7500, 12.9900],
-          [77.6500, 12.9900],
-          [77.6500, 12.9150],
-        ],
-      ],
-    },
-    contact_name: 'Er. Venkatesh Murthy (Chief Engineer - Mahadevapura)',
-    email: 'ce.mahadevapura@bbmp.gov.in',
-    phone: '+91-80-2297-5803',
-    portal_url: 'https://bbmp.gov.in/zone-mahadevapura',
-    created_at: new Date(Date.now() - 90 * 86400000).toISOString(),
-  },
-  {
-    id: 'a4000000-0000-0000-0000-000000000004',
-    department_name: 'BBMP West Zone — Stormwater Drains & Transit Dept.',
-    ward_name: 'BBMP West (Malleshwaram / Rajajinagar)',
-    ward_polygon: {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [77.5300, 12.9750],
-          [77.5900, 12.9750],
-          [77.5900, 13.0250],
-          [77.5300, 13.0250],
-          [77.5300, 12.9750],
-        ],
-      ],
-    },
-    contact_name: 'Er. Savitha Gowda (Superintending Engineer - West)',
-    email: 'se.west@bbmp.gov.in',
-    phone: '+91-80-2297-5804',
-    portal_url: 'https://bbmp.gov.in/zone-west',
-    created_at: new Date(Date.now() - 90 * 86400000).toISOString(),
-  },
-];
+// 1. BBMP AUTHORITIES (All 8 official Bengaluru Municipal Zones with non-overlapping PostGIS polygons)
+export const MOCK_AUTHORITIES: Authority[] = BBMP_8_AUTHORITIES;
 
 // 2. BENGALURU INFRASTRUCTURE ASSETS (8 Assets across roads, bus stops, footpaths, overbridges)
 export const MOCK_ASSETS: Asset[] = [

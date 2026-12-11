@@ -246,6 +246,15 @@ DROP POLICY IF EXISTS "Users can update their own reported issues" ON public.iss
 CREATE POLICY "Users can update their own reported issues"
   ON public.issues FOR UPDATE USING (reported_by = auth.uid());
 
+DROP POLICY IF EXISTS "Officials can update any issue" ON public.issues;
+CREATE POLICY "Officials can update any issue"
+  ON public.issues FOR UPDATE USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid() AND profiles.role = 'official'
+    )
+  );
+
 DROP POLICY IF EXISTS "Media is viewable by everyone" ON public.media;
 CREATE POLICY "Media is viewable by everyone"
   ON public.media FOR SELECT USING (true);
@@ -273,6 +282,10 @@ CREATE POLICY "Users can view outbox for own issues"
       SELECT 1 FROM public.issues
       WHERE issues.id = outbox.issue_id AND issues.reported_by = auth.uid()
     )
+    OR EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid() AND profiles.role = 'official'
+    )
   );
 
 -- 8. STORAGE BUCKET
@@ -290,13 +303,13 @@ CREATE POLICY "Authenticated users can upload to infrastructure-media"
   ON storage.objects FOR INSERT
   WITH CHECK (bucket_id = 'infrastructure-media' AND auth.role() = 'authenticated');
 
--- 9. BENGALURU BBMP SEED DATA (4 Zones + 8 Assets + Sample Issues)
+-- 9. BENGALURU BBMP SEED DATA (All 8 Official Non-Overlapping Zones + 8 Assets)
 INSERT INTO public.authorities (id, department_name, ward_name, ward_polygon, contact_name, email, phone, portal_url) VALUES
 (
   'a1000000-0000-0000-0000-000000000001',
   'BBMP East Zone — Road Infrastructure Division',
-  'BBMP East (Indiranagar / MG Road / Halasuru)',
-  ST_GeomFromText('POLYGON((77.6000 12.9550, 77.6550 12.9550, 77.6550 12.9900, 77.6000 12.9900, 77.6000 12.9550))', 4326),
+  'BBMP East Zone (Indiranagar / MG Road / Halasuru / Shivajinagar)',
+  ST_GeomFromText('POLYGON((77.586 12.96, 77.652 12.952, 77.665 12.99, 77.655 13.042, 77.588 13.038, 77.586 12.995, 77.586 12.96))', 4326),
   'Er. K. Ramesh (Executive Engineer - East)',
   'ee.east@bbmp.gov.in',
   '+91-80-2297-5801',
@@ -305,8 +318,8 @@ INSERT INTO public.authorities (id, department_name, ward_name, ward_polygon, co
 (
   'a2000000-0000-0000-0000-000000000002',
   'BBMP South Zone — Pedestrian & Corridor Maintenance',
-  'BBMP South (Koramangala / HSR Layout / Jayanagar)',
-  ST_GeomFromText('POLYGON((77.5800 12.9000, 77.6500 12.9000, 77.6500 12.9450, 77.5800 12.9450, 77.5800 12.9000))', 4326),
+  'BBMP South Zone (Jayanagar / Koramangala / Basavanagudi / BTM Layout)',
+  ST_GeomFromText('POLYGON((77.542 12.905, 77.585 12.9, 77.628 12.915, 77.648 12.918, 77.652 12.952, 77.586 12.96, 77.528 12.948, 77.542 12.905))', 4326),
   'Er. Manjunath Swamy (Executive Engineer - South)',
   'ee.south@bbmp.gov.in',
   '+91-80-2297-5802',
@@ -315,8 +328,8 @@ INSERT INTO public.authorities (id, department_name, ward_name, ward_polygon, co
 (
   'a3000000-0000-0000-0000-000000000003',
   'BBMP Mahadevapura Zone — Arterial Roads & Skywalks Wing',
-  'BBMP Mahadevapura (Bellandur ORR / Whitefield / Marathahalli)',
-  ST_GeomFromText('POLYGON((77.6500 12.9150, 77.7500 12.9150, 77.7500 12.9900, 77.6500 12.9900, 77.6500 12.9150))', 4326),
+  'BBMP Mahadevapura Zone (Whitefield / Bellandur ORR / Marathahalli / KR Puram)',
+  ST_GeomFromText('POLYGON((77.648 12.918, 77.675 12.905, 77.71 12.885, 77.77 12.92, 77.785 12.975, 77.755 13.025, 77.705 13.07, 77.655 13.042, 77.665 12.99, 77.652 12.952, 77.648 12.918))', 4326),
   'Er. Venkatesh Murthy (Chief Engineer - Mahadevapura)',
   'ce.mahadevapura@bbmp.gov.in',
   '+91-80-2297-5803',
@@ -325,14 +338,61 @@ INSERT INTO public.authorities (id, department_name, ward_name, ward_polygon, co
 (
   'a4000000-0000-0000-0000-000000000004',
   'BBMP West Zone — Stormwater Drains & Transit Dept.',
-  'BBMP West (Malleshwaram / Rajajinagar)',
-  ST_GeomFromText('POLYGON((77.5300 12.9750, 77.5900 12.9750, 77.5900 13.0250, 77.5300 13.0250, 77.5300 12.9750))', 4326),
+  'BBMP West Zone (Malleshwaram / Rajajinagar / Vijayanagar / Majestic)',
+  ST_GeomFromText('POLYGON((77.528 12.948, 77.586 12.96, 77.586 12.995, 77.588 13.038, 77.545 13.04, 77.525 13.005, 77.528 12.948))', 4326),
   'Er. Savitha Gowda (Superintending Engineer - West)',
   'se.west@bbmp.gov.in',
   '+91-80-2297-5804',
   'https://bbmp.gov.in/zone-west'
+),
+(
+  'a5000000-0000-0000-0000-000000000005',
+  'BBMP Yelahanka Zone — North Arterial & Lake Corridor Wing',
+  'BBMP Yelahanka Zone (Yelahanka / Jakkur / Vidyaranyapura / Hebbal North)',
+  ST_GeomFromText('POLYGON((77.545 13.04, 77.588 13.038, 77.655 13.042, 77.705 13.07, 77.66 13.125, 77.595 13.145, 77.54 13.118, 77.51 13.095, 77.545 13.04))', 4326),
+  'Er. Raghavendra Rao (Executive Engineer - Yelahanka)',
+  'ee.yelahanka@bbmp.gov.in',
+  '+91-80-2297-5805',
+  'https://bbmp.gov.in/zone-yelahanka'
+),
+(
+  'a6000000-0000-0000-0000-000000000006',
+  'BBMP Bommanahalli Zone — South-East Highways & Drainage Wing',
+  'BBMP Bommanahalli Zone (HSR Layout / Bommanahalli / Begur / Bannerghatta Rd)',
+  ST_GeomFromText('POLYGON((77.545 12.852, 77.59 12.838, 77.665 12.845, 77.71 12.885, 77.675 12.905, 77.648 12.918, 77.628 12.915, 77.585 12.9, 77.542 12.905, 77.545 12.852))', 4326),
+  'Er. Prakash Hegde (Executive Engineer - Bommanahalli)',
+  'ee.bommanahalli@bbmp.gov.in',
+  '+91-80-2297-5806',
+  'https://bbmp.gov.in/zone-bommanahalli'
+),
+(
+  'a7000000-0000-0000-0000-000000000007',
+  'BBMP Dasarahalli Zone — Industrial & Tumkur Corridor Maintenance',
+  'BBMP Dasarahalli Zone (Dasarahalli / Peenya / Jalahalli West / Bagalagunte)',
+  ST_GeomFromText('POLYGON((77.475 13.012, 77.525 13.005, 77.545 13.04, 77.51 13.095, 77.478 13.065, 77.475 13.012))', 4326),
+  'Er. Chandrashekar N. (Executive Engineer - Dasarahalli)',
+  'ee.dasarahalli@bbmp.gov.in',
+  '+91-80-2297-5807',
+  'https://bbmp.gov.in/zone-dasarahalli'
+),
+(
+  'a8000000-0000-0000-0000-000000000008',
+  'BBMP Rajarajeshwari Nagar Zone — Mysore Rd & Outer West Works',
+  'BBMP Rajarajeshwari Nagar Zone (RR Nagar / Kengeri / Nagarbhavi / Mysore Rd)',
+  ST_GeomFromText('POLYGON((77.46 12.875, 77.545 12.852, 77.542 12.905, 77.528 12.948, 77.525 13.005, 77.475 13.012, 77.458 12.99, 77.445 12.93, 77.46 12.875))', 4326),
+  'Er. Deepa Kulkarni (Executive Engineer - Rajarajeshwari Nagar)',
+  'ee.rrnagar@bbmp.gov.in',
+  '+91-80-2297-5808',
+  'https://bbmp.gov.in/zone-rrnagar'
 )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET
+  department_name = EXCLUDED.department_name,
+  ward_name = EXCLUDED.ward_name,
+  ward_polygon = EXCLUDED.ward_polygon,
+  contact_name = EXCLUDED.contact_name,
+  email = EXCLUDED.email,
+  phone = EXCLUDED.phone,
+  portal_url = EXCLUDED.portal_url;
 
 INSERT INTO public.assets (id, name, asset_type, geom, authority_id, condition_score, status) VALUES
 ('b1000000-0000-0000-0000-000000000001', '100 Feet Road, Indiranagar (Tender SURE Arterial Corridor)', 'road', ST_SetSRID(ST_MakePoint(77.6412, 12.9719), 4326), 'a1000000-0000-0000-0000-000000000001', 44, 'Needs Repair'),
@@ -345,5 +405,25 @@ INSERT INTO public.assets (id, name, asset_type, geom, authority_id, condition_s
 ('b8000000-0000-0000-0000-000000000008', 'Rajajinagar 1st Block Metro Skywalk & Pedestrian Bridge', 'overbridge', ST_SetSRID(ST_MakePoint(77.5532, 12.9961), 4326), 'a4000000-0000-0000-0000-000000000004', 72, 'Active')
 ON CONFLICT (id) DO NOTHING;
 
--- 10. RELOAD POSTGREST SCHEMA CACHE
+-- 10. ENABLE SUPABASE REALTIME PUBLICATION FOR LIVE OFFICIALS PORTAL SYNC
+ALTER TABLE public.issues REPLICA IDENTITY FULL;
+ALTER TABLE public.media REPLICA IDENTITY FULL;
+ALTER TABLE public.status_updates REPLICA IDENTITY FULL;
+
+DO $$ BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.issues;
+EXCEPTION WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.media;
+EXCEPTION WHEN duplicate_object THEN null;
+END $$;
+
+DO $$ BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.status_updates;
+EXCEPTION WHEN duplicate_object THEN null;
+END $$;
+
+-- 11. RELOAD POSTGREST SCHEMA CACHE
 NOTIFY pgrst, 'reload schema';
