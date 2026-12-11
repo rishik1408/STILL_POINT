@@ -5,7 +5,11 @@
 // ============================================================
 
 import { File } from 'expo-file-system';
-import { BBMP_FALLBACK_AUTHORITIES } from '@/lib/bbmp-fallback';
+import {
+  BBMP_FALLBACK_ASSETS,
+  BBMP_FALLBACK_AUTHORITIES,
+  BBMP_FALLBACK_ISSUES,
+} from '@/lib/bbmp-fallback';
 import { getSupabaseClient } from '@/lib/supabase';
 import { geoToLatLng } from '@/lib/utils';
 import {
@@ -192,15 +196,15 @@ export async function fetchAssets(): Promise<Asset[]> {
       .select('*, authorities(*)')
       .order('name', { ascending: true });
 
-    if (error || !data || !Array.isArray(data)) {
-      if (error) console.warn('[mobile data-service] fetchAssets warning:', error.message);
-      return [];
+    if (error || !data || !Array.isArray(data) || data.length === 0) {
+      if (error) console.warn('[mobile data-service] fetchAssets fallback:', error.message);
+      return BBMP_FALLBACK_ASSETS;
     }
 
     return data.map((row) => normalizeAsset(row as Record<string, unknown>));
   } catch (err) {
     console.error('[mobile data-service] fetchAssets error:', err);
-    return [];
+    return BBMP_FALLBACK_ASSETS;
   }
 }
 
@@ -232,12 +236,30 @@ export async function fetchIssues(filter?: IssueFilter): Promise<Issue[]> {
 
     const { data, error } = await query;
 
-    if (error || !data || !Array.isArray(data)) {
-      if (error) console.warn('[mobile data-service] fetchIssues warning:', error.message);
-      return [];
+    let issues: Issue[];
+    if (error || !data || !Array.isArray(data) || data.length === 0) {
+      if (error) console.warn('[mobile data-service] fetchIssues fallback:', error.message);
+      issues = [...BBMP_FALLBACK_ISSUES];
+      if (filter) {
+        if (filter.status && filter.status !== 'all') {
+          issues = issues.filter((i) => i.status === filter.status);
+        }
+        if (filter.severity && filter.severity !== 'all') {
+          issues = issues.filter((i) => i.severity === Number(filter.severity));
+        }
+        if (filter.category && filter.category !== 'all') {
+          issues = issues.filter((i) => i.category === filter.category);
+        }
+        if (filter.authorityId && filter.authorityId !== 'all') {
+          issues = issues.filter((i) => i.authority_id === filter.authorityId);
+        }
+        if (filter.assetId && filter.assetId !== 'all') {
+          issues = issues.filter((i) => i.asset_id === filter.assetId);
+        }
+      }
+    } else {
+      issues = data.map((row) => normalizeIssue(row as Record<string, unknown>));
     }
-
-    let issues = data.map((row) => normalizeIssue(row as Record<string, unknown>));
 
     if (filter?.searchQuery?.trim()) {
       const q = filter.searchQuery.toLowerCase().trim();
@@ -255,7 +277,7 @@ export async function fetchIssues(filter?: IssueFilter): Promise<Issue[]> {
     return issues;
   } catch (err) {
     console.error('[mobile data-service] fetchIssues error:', err);
-    return [];
+    return [...BBMP_FALLBACK_ISSUES];
   }
 }
 

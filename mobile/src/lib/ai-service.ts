@@ -1,11 +1,20 @@
 // ============================================================
-// STILL POINT Mobile Client-Side AI Service
-// Mirrors main:src/lib/ai-service.ts (Vite Client-Side AI + Bengaluru BBMP)
-// Uses Groq llama-3.3-70b-versatile when EXPO_PUBLIC_GROQ_API_KEY is set,
-// with immediate deterministic civil-engineering fallback engine.
+// STILL POINT Mobile Client-Side AI & Vision Transformer Service
+// Pipeline cascade:
+//   1. Open-vocabulary Vision Transformer (Grounding DINO via Hugging Face
+//      Inference API) returning bounding boxes + labels + confidence + severity
+//   2. Qwen3-VL / Groq Multimodal Vision (qwen/qwen3.8-27b)
+//   3. Gemini Vision Pipeline Fallback (gemini-2.5-flash) when Vision Transformer
+//      key is absent
+//   4. Deterministic Civil Engineering Fallback Engine (Bengaluru BBMP)
 // ============================================================
 
-import { getGroqApiKey } from '@/lib/config';
+import { File } from 'expo-file-system';
+import {
+  getGeminiApiKey,
+  getGroqApiKey,
+  getHuggingFaceApiKey,
+} from '@/lib/config';
 import {
   DEFAULT_BBMP_AUTHORITY,
   DEFAULT_COORDINATES,
@@ -17,11 +26,30 @@ import {
   Asset,
   AuditVerdict,
   Authority,
+  BoundingBox,
   DefectCategory,
+  DefectDetection,
 } from '@/types';
+
+export const URBAN_DEFECT_LABELS = [
+  'pothole',
+  'broken footpath',
+  'damaged bench',
+  'broken streetlight',
+  'open drain',
+  'fallen tree',
+  'overflowing garbage',
+  'damaged signage',
+] as const;
+
+export type UrbanDefectLabel = (typeof URBAN_DEFECT_LABELS)[number];
+
+export const GROUNDING_DINO_ENDPOINT =
+  'https://router.huggingface.co/hf-inference/models/IDEA-Research/grounding-dino-base';
 
 export interface DefectAnalysisInput {
   photoUri?: string;
+  imageBase64?: string;
   fileName?: string;
   lat?: number;
   lng?: number;
@@ -40,12 +68,21 @@ export interface AuthorityNoticeDraftInput {
   severity: number;
   lat?: number;
   lng?: number;
+  address?: string;
   technicalSummary?: string;
   suggestedAction?: string;
   userNote?: string;
   slaDueAt?: string | null;
   authority?: Authority | null;
   asset?: Asset | null;
+}
+
+export interface AnalyzeOptions {
+  hfApiKey?: string;
+  groqApiKey?: string;
+  geminiApiKey?: string;
+  fetchImpl?: typeof fetch;
+  readImageBase64?: (uri: string) => Promise<string | null>;
 }
 
 function isValidCategory(value: unknown): value is DefectCategory {
@@ -64,23 +101,403 @@ function isValidVerdict(value: unknown): value is AuditVerdict {
 }
 
 /**
- * Analyzes an infrastructure defect report client-side using Groq LLM (when configured)
- * or STILL POINT's deterministic civil engineering fallback engine (Bengaluru BBMP).
+ * Maps an open-vocabulary Vision Transformer urban defect label to the
+ * canonical PIAMS defect_category enum and engineering severity score (1-4).
+ */
+export function mapUrbanLabelToCategory(label: string): {
+  category: DefectCategory;
+  severity: number;
+  suggestedAction: string;
+} {
+  const lower = label.toLowerCase();
+
+  if (lower.includes('pothole')) {
+    return {
+      category: 'Pothole',
+      severity: 4,
+      suggestedAction:
+        'Excavate loose perimeter, apply cationic bituminous emulsion tack coat, backfill with dense bituminous macadam (DBM) and compact flush.',
+    };
+  }
+  if (lower.includes('footpath') || lower.includes('slab') || lower.includes('pavement')) {
+    return {
+      category: 'Broken Footpath Slab',
+      severity: 3,
+      suggestedAction:
+        'Remove fractured pavers, re-grade sub-sand bedding layer, and install M-30 interlocking concrete or granite slabs.',
+    };
+  }
+  if (lower.includes('bench') || lower.includes('shelter') || lower.includes('bus')) {
+    return {
+      category: 'Damaged Bus Shelter',
+      severity: 2,
+      suggestedAction:
+        'Re-weld or replace damaged public seating/canopy fixture and secure anchor bolts.',
+    };
+  }
+  if (lower.includes('streetlight') || lower.includes('light') || lower.includes('lamp')) {
+    return {
+      category: 'Lighting Failure',
+      severity: 2,
+      suggestedAction:
+        'Inspect MCB supply feed, replace failed LED driver module, and realign luminaire bracket.',
+    };
+  }
+  if (lower.includes('drain') || lower.includes('garbage') || lower.includes('flood')) {
+    return {
+      category: 'Drainage Blockage',
+      severity: lower.includes('open drain') ? 4 : 3,
+      suggestedAction:
+        lower.includes('open drain')
+          ? 'Install temporary safety barricades immediately and cast/fit reinforced precast RCC drain cover slab.'
+          : 'Deploy BBMP desilting and solid-waste clearance crew to restore stormwater flow.',
+    };
+  }
+  if (lower.includes('fallen tree') || lower.includes('signage') || lower.includes('railing')) {
+    return {
+      category: 'Missing Railing',
+      severity: lower.includes('fallen tree') ? 3 : 2,
+      suggestedAction:
+        lower.includes('fallen tree')
+          ? 'Dispatch BBMP Forestry emergency unit to clear roadway obstruction and restore pedestrian barrier.'
+          : 'Replace damaged traffic/civic signage or pedestrian safety railing stanchions.',
+    };
+  }
+
+  return {
+    category: 'Pothole',
+    severity: 3,
+    suggestedAction:
+      'Dispatch BBMP ward maintenance crew for structural inspection and remediation.',
+  };
+}
+
+/**
+ * Parses Hugging Face Grounding DINO zero-shot object detection responses into
+ * normalized DefectDetection objects (preserving bounding boxes, labels, confidence, severity).
+ */
+export function parseGroundingDinoDetections(raw: unknown): DefectDetection[] {
+  if (!Array.isArray(raw)) return [];
+
+  const parsed: DefectDetection[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const rawLabel = typeof obj.label === 'string' ? obj.label.trim() : '';
+    const score = Number(obj.score ?? obj.confidence ?? 0);
+    if (!rawLabel || !Number.isFinite(score) || score < 0.2) continue;
+
+    const mapped = mapUrbanLabelToCategory(rawLabel);
+    let box: BoundingBox | undefined;
+    if (obj.box && typeof obj.box === 'object') {
+      const b = obj.box as Record<string, unknown>;
+      const xmin = Number(b.xmin);
+      const ymin = Number(b.ymin);
+      const xmax = Number(b.xmax);
+      const ymax = Number(b.ymax);
+      if ([xmin, ymin, xmax, ymax].every((n) => Number.isFinite(n))) {
+        box = { xmin, ymin, xmax, ymax };
+      }
+    }
+
+    parsed.push({
+      label: rawLabel,
+      mapped_category: mapped.category,
+      confidence: Math.min(0.99, Math.max(0.2, Number(score.toFixed(3)))),
+      severity: mapped.severity,
+      ...(box ? { box } : {}),
+      source: 'grounding_dino',
+    });
+  }
+
+  return parsed.sort((a, b) => b.confidence - a.confidence);
+}
+
+async function defaultReadImageBase64(uri: string): Promise<string | null> {
+  if (!uri || !uri.startsWith('file://')) return null;
+  try {
+    const file = new File(uri);
+    if (!file.exists) return null;
+    return await file.base64();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stage 1: Open-vocabulary Vision Transformer detection via Hugging Face Grounding DINO.
+ */
+export async function detectWithGroundingDino(
+  imageBase64: string,
+  options: { hfApiKey: string; fetchImpl?: typeof fetch; labels?: readonly string[] }
+): Promise<DefectDetection[]> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const candidateLabels = [...(options.labels ?? URBAN_DEFECT_LABELS)];
+  const rawBase64 = imageBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const response = await fetchFn(GROUNDING_DINO_ENDPOINT, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${options.hfApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        inputs: {
+          image: rawBase64,
+        },
+        parameters: {
+          candidate_labels: candidateLabels,
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      return [];
+    }
+
+    const json = await response.json();
+    return parseGroundingDinoDetections(json);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Stage 3 Fallback: Gemini Vision multimodal analysis (gemini-2.5-flash)
+ * when Vision Transformer API keys are absent or unavailable.
+ */
+export async function callGeminiVisionFallback(
+  input: {
+    imageBase64?: string;
+    lat: number;
+    lng: number;
+    userNotes: string;
+  },
+  options: { geminiApiKey: string; fetchImpl?: typeof fetch }
+): Promise<AIReportResult | null> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const rawBase64 = input.imageBase64
+    ? input.imageBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '')
+    : undefined;
+
+  const parts: Array<Record<string, unknown>> = [
+    {
+      text: `You are the STILL POINT civil engineering Vision inspector for Bengaluru (BBMP). Inspect this civic defect at Lat ${input.lat}, Lng ${input.lng}. User notes: "${input.userNotes || 'None'}".
+Detect any defects matching these open-vocabulary labels: ${URBAN_DEFECT_LABELS.join(', ')}.
+Return ONLY valid JSON:
+{
+  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
+  "severity": 1 | 2 | 3 | 4,
+  "confidence": number between 0.5 and 0.99,
+  "description": "Concise civil engineering technical summary",
+  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
+  "suggested_action": "Prescribed civil repair action",
+  "detections": [
+    { "label": "pothole", "confidence": 0.92, "severity": 4 }
+  ]
+}`,
+    },
+  ];
+
+  if (rawBase64) {
+    parts.push({
+      inline_data: {
+        mime_type: 'image/jpeg',
+        data: rawBase64,
+      },
+    });
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(options.geminiApiKey)}`;
+    const response = await fetchFn(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+        },
+      }),
+    });
+
+    if (!response.ok) return null;
+    const json = await response.json();
+    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) return null;
+
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const summary =
+      typeof parsed.description === 'string' && parsed.description.trim()
+        ? parsed.description.trim()
+        : 'Infrastructure surface defect identified by Gemini Vision.';
+    const sevNum = Number(parsed.severity);
+    const severity =
+      Number.isFinite(sevNum) && sevNum >= 1 && sevNum <= 4 ? Math.round(sevNum) : 3;
+    const category: DefectCategory = isValidCategory(parsed.defect_category)
+      ? parsed.defect_category
+      : 'Pothole';
+    const confidence =
+      Number.isFinite(Number(parsed.confidence)) &&
+      Number(parsed.confidence) >= 0 &&
+      Number(parsed.confidence) <= 1
+        ? Number(parsed.confidence)
+        : 0.9;
+
+    const detections: DefectDetection[] = Array.isArray(parsed.detections)
+      ? (parsed.detections as Array<Record<string, unknown>>)
+          .filter((d) => d && typeof d.label === 'string')
+          .map((d) => {
+            const mapped = mapUrbanLabelToCategory(String(d.label));
+            const detSev = Number(d.severity);
+            return {
+              label: String(d.label),
+              mapped_category: mapped.category,
+              confidence: Math.min(
+                0.99,
+                Math.max(0.2, Number(d.confidence ?? confidence))
+              ),
+              severity:
+                Number.isFinite(detSev) && detSev >= 1 && detSev <= 4
+                  ? Math.round(detSev)
+                  : mapped.severity,
+              source: 'gemini_vision' as const,
+            };
+          })
+      : [
+          {
+            label: category.toLowerCase(),
+            mapped_category: category,
+            confidence,
+            severity,
+            source: 'gemini_vision',
+          },
+        ];
+
+    return {
+      defect_category: category,
+      severity,
+      confidence,
+      technical_summary: summary,
+      description: summary,
+      repair_urgency:
+        typeof parsed.repair_urgency === 'string' && parsed.repair_urgency.trim()
+          ? parsed.repair_urgency
+          : severity >= 3
+            ? 'High (SLA 14 Days)'
+            : 'Standard (SLA 30 Days)',
+      suggested_action:
+        typeof parsed.suggested_action === 'string' && parsed.suggested_action.trim()
+          ? parsed.suggested_action
+          : 'Dispatch BBMP ward maintenance crew for repair.',
+      detections,
+      vision_model: 'gemini-2.5-flash',
+      provider: 'gemini_vision',
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Analyzes an infrastructure defect photo with the Vision Transformer cascade:
+ *   1. Grounding DINO (Hugging Face Inference API) if EXPO_PUBLIC_HF_API_KEY is set
+ *   2. Qwen3-VL via Groq (qwen/qwen3.8-27b) if EXPO_PUBLIC_GROQ_API_KEY is set
+ *   3. Gemini Vision (gemini-2.5-flash) fallback if EXPO_PUBLIC_GEMINI_API_KEY is set
+ *   4. Deterministic Bengaluru BBMP civil engineering engine
  */
 export async function analyzeDefectPhoto(
   input: DefectAnalysisInput,
-  options?: { groqApiKey?: string; fetchImpl?: typeof fetch }
+  options?: AnalyzeOptions
 ): Promise<AIReportResult> {
   const { photoUri = '', fileName = '', lat, lng, userNotes = '' } = input;
+  const hfKey = options?.hfApiKey ?? getHuggingFaceApiKey();
   const groqKey = options?.groqApiKey ?? getGroqApiKey();
+  const geminiKey = options?.geminiApiKey ?? getGeminiApiKey();
   const fetchFn = options?.fetchImpl ?? fetch;
+  const readBase64 = options?.readImageBase64 ?? defaultReadImageBase64;
   const resolvedLat = lat ?? DEFAULT_COORDINATES.lat;
   const resolvedLng = lng ?? DEFAULT_COORDINATES.lng;
 
+  let resolvedBase64 = input.imageBase64 || null;
+  if (!resolvedBase64 && photoUri && (hfKey || groqKey || geminiKey)) {
+    resolvedBase64 = await readBase64(photoUri);
+  }
+
+  // 1. Open-Vocabulary Vision Transformer: Grounding DINO via Hugging Face Inference API
+  if (hfKey && resolvedBase64) {
+    const dinoDetections = await detectWithGroundingDino(resolvedBase64, {
+      hfApiKey: hfKey,
+      fetchImpl: fetchFn,
+    });
+
+    if (dinoDetections.length > 0) {
+      const top = dinoDetections[0];
+      const mapped = mapUrbanLabelToCategory(top.label);
+      const summary = `Vision Transformer (Grounding DINO) detected "${top.label}" (${(
+        top.confidence * 100
+      ).toFixed(0)}% confidence)${
+        top.box
+          ? ` at bbox [${Math.round(top.box.xmin)}, ${Math.round(top.box.ymin)}, ${Math.round(
+              top.box.xmax
+            )}, ${Math.round(top.box.ymax)}]`
+          : ''
+      } in Bengaluru BBMP jurisdiction.`;
+
+      return {
+        defect_category: top.mapped_category,
+        severity: top.severity,
+        confidence: top.confidence,
+        technical_summary: summary,
+        description: summary,
+        repair_urgency:
+          top.severity >= 3 ? 'Immediate (SLA 14 Days)' : 'Standard (SLA 30 Days)',
+        suggested_action: mapped.suggestedAction,
+        detections: dinoDetections,
+        vision_model: 'IDEA-Research/grounding-dino-base',
+        provider: 'grounding_dino',
+      };
+    }
+  }
+
+  // 2. Multimodal Vision Transformer: Qwen3-VL via Groq API
   if (groqKey && groqKey.startsWith('gsk_')) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
+      const userContent: Array<Record<string, unknown>> = [
+        {
+          type: 'text',
+          text: `Civic report submitted in Bengaluru at GPS Coordinates: ${resolvedLat}, ${resolvedLng} (BBMP Municipal Jurisdiction). User notes: "${
+            userNotes || fileName || 'Infrastructure damage inspection'
+          }". Detect urban defects from: ${URBAN_DEFECT_LABELS.join(', ')}.`,
+        },
+      ];
+
+      if (resolvedBase64) {
+        const dataUri = resolvedBase64.startsWith('data:image/')
+          ? resolvedBase64
+          : `data:image/jpeg;base64,${resolvedBase64}`;
+        userContent.push({
+          type: 'image_url',
+          image_url: { url: dataUri },
+        });
+      }
+
       const response = await fetchFn('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         signal: controller.signal,
@@ -89,27 +506,28 @@ export async function analyzeDefectPhoto(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: 'qwen/qwen3.8-27b',
           messages: [
             {
               role: 'system',
-              content: `You are an expert civil engineering infrastructure inspector for STILL POINT. Analyze the reported civic defect and respond ONLY with a valid JSON object matching this schema:
+              content: `You are an expert civil engineering Vision Transformer inspector for STILL POINT (Bengaluru BBMP). Respond ONLY with valid JSON:
 {
   "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
   "severity": 1 | 2 | 3 | 4,
   "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary of defect, dimensions, surface degradation, and public hazard",
+  "description": "Technical engineering summary",
   "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology (e.g., Cold-mix asphalt patching, Precast concrete slab replacement)"
+  "suggested_action": "Prescribed civil repair methodology",
+  "detections": [{ "label": "pothole", "confidence": 0.94, "severity": 4 }]
 }`,
             },
             {
               role: 'user',
-              content: `Civic report submitted in Bengaluru at GPS Coordinates: ${resolvedLat}, ${resolvedLng} (BBMP Municipal Jurisdiction). User notes: "${userNotes || fileName || 'Infrastructure damage inspection'}". Please provide technical inspection report.`,
+              content: userContent,
             },
           ],
           response_format: { type: 'json_object' },
-          temperature: 0.2,
+          temperature: 0.1,
         }),
       });
 
@@ -125,18 +543,43 @@ export async function analyzeDefectPhoto(
           const sevNum = Number(parsed.severity);
           const severity =
             Number.isFinite(sevNum) && sevNum >= 1 && sevNum <= 4 ? Math.round(sevNum) : 3;
+          const category: DefectCategory = isValidCategory(parsed.defect_category)
+            ? parsed.defect_category
+            : 'Pothole';
+          const confidence =
+            Number.isFinite(Number(parsed.confidence)) &&
+            Number(parsed.confidence) >= 0 &&
+            Number(parsed.confidence) <= 1
+              ? Number(parsed.confidence)
+              : 0.94;
+
+          const detections: DefectDetection[] = Array.isArray(parsed.detections)
+            ? (parsed.detections as Array<Record<string, unknown>>)
+                .filter((d) => d && typeof d.label === 'string')
+                .map((d) => {
+                  const mapped = mapUrbanLabelToCategory(String(d.label));
+                  return {
+                    label: String(d.label),
+                    mapped_category: mapped.category,
+                    confidence: Number(d.confidence ?? confidence),
+                    severity: Number(d.severity ?? mapped.severity),
+                    source: 'qwen3_vl' as const,
+                  };
+                })
+            : [
+                {
+                  label: category.toLowerCase(),
+                  mapped_category: category,
+                  confidence,
+                  severity,
+                  source: 'qwen3_vl',
+                },
+              ];
 
           return {
-            defect_category: isValidCategory(parsed.defect_category)
-              ? parsed.defect_category
-              : 'Pothole',
+            defect_category: category,
             severity,
-            confidence:
-              Number.isFinite(Number(parsed.confidence)) &&
-              Number(parsed.confidence) >= 0 &&
-              Number(parsed.confidence) <= 1
-                ? Number(parsed.confidence)
-                : 0.94,
+            confidence,
             technical_summary: summary,
             description: summary,
             repair_urgency:
@@ -149,20 +592,39 @@ export async function analyzeDefectPhoto(
               typeof parsed.suggested_action === 'string' && parsed.suggested_action.trim()
                 ? parsed.suggested_action
                 : 'Bituminous cold-mix tack coat and asphalt compaction.',
+            detections,
+            vision_model: 'qwen/qwen3.8-27b',
             provider: 'groq',
           };
         }
       }
     } catch {
-      // Fall through cleanly to deterministic civil engineering engine
+      // Cascade cleanly to Gemini Vision fallback
     } finally {
       clearTimeout(timeoutId);
     }
   }
 
-  // Deterministic Civil Engineering Fallback Engine (matching main:src/lib/ai-service.ts verbatim)
+  // 3. Gemini Vision Pipeline Fallback (when Vision Transformer key is absent)
+  if (geminiKey && !geminiKey.startsWith('gsk_') && geminiKey !== 'your-gemini-api-key') {
+    const geminiResult = await callGeminiVisionFallback(
+      {
+        imageBase64: resolvedBase64 || undefined,
+        lat: resolvedLat,
+        lng: resolvedLng,
+        userNotes,
+      },
+      { geminiApiKey: geminiKey, fetchImpl: fetchFn }
+    );
+    if (geminiResult) {
+      return geminiResult;
+    }
+  }
+
+  // 4. Deterministic Civil Engineering Fallback Engine (Zero-latency offline fallback)
   const queryText = `${userNotes} ${fileName} ${photoUri}`.toLowerCase();
 
+  let detectedLabel: UrbanDefectLabel = 'pothole';
   let category: DefectCategory = 'Pothole';
   let severity = 3;
   let description =
@@ -176,6 +638,7 @@ export async function analyzeDefectPhoto(
     queryText.includes('walkway') ||
     queryText.includes('pavement')
   ) {
+    detectedLabel = 'broken footpath';
     category = 'Broken Footpath Slab';
     severity = 2;
     description =
@@ -183,10 +646,12 @@ export async function analyzeDefectPhoto(
     suggested =
       'Remove fractured pavers, re-grade and tamp sub-sand bedding layer, install M-30 interlocking paving units with sand-joint swept finishing.';
   } else if (
+    queryText.includes('bench') ||
     queryText.includes('bus') ||
     queryText.includes('shelter') ||
     queryText.includes('stop')
   ) {
+    detectedLabel = 'damaged bench';
     category = 'Damaged Bus Shelter';
     severity = 2;
     description =
@@ -194,23 +659,31 @@ export async function analyzeDefectPhoto(
     suggested =
       'Replace with 8mm UV-treated polycarbonate sheet and re-weld reinforced galvanized bracket support.';
   } else if (
+    queryText.includes('tree') ||
+    queryText.includes('sign') ||
     queryText.includes('railing') ||
     queryText.includes('bridge') ||
     queryText.includes('overbridge') ||
     queryText.includes('handrail')
   ) {
+    detectedLabel = queryText.includes('tree')
+      ? 'fallen tree'
+      : queryText.includes('sign')
+        ? 'damaged signage'
+        : 'damaged signage';
     category = 'Missing Railing';
     severity = 4;
     description =
-      'Severed galvanized iron safety railing along elevated pedestrian staircase span. Critical fall hazard from a height exceeding 4.2 meters.';
+      'Severed galvanized iron safety railing / barrier hazard along elevated pedestrian corridor. Immediate public safety risk.';
     suggested =
-      'Erect immediate temporary barricades. Fabricate and weld 50mm GI pipe stanchions anchored with chemical epoxy bolts.';
+      'Erect immediate temporary barricades. Fabricate and anchor replacement safety stanchions or clear obstruction.';
   } else if (
     queryText.includes('light') ||
     queryText.includes('dark') ||
     queryText.includes('lamp') ||
     queryText.includes('pole')
   ) {
+    detectedLabel = 'broken streetlight';
     category = 'Lighting Failure';
     severity = 2;
     description =
@@ -219,10 +692,12 @@ export async function analyzeDefectPhoto(
       'Inspect miniature circuit breaker (MCB) feed, replace failed LED driver module and re-align luminaire bracket.';
   } else if (
     queryText.includes('drain') ||
+    queryText.includes('garbage') ||
     queryText.includes('flood') ||
     queryText.includes('water') ||
     queryText.includes('clog')
   ) {
+    detectedLabel = queryText.includes('garbage') ? 'overflowing garbage' : 'open drain';
     category = 'Drainage Blockage';
     severity = 3;
     description =
@@ -230,6 +705,16 @@ export async function analyzeDefectPhoto(
     suggested =
       'Deploy suction desilting truck to clear catchpit, remove debris obstruction, and clean box culvert outfall.';
   }
+
+  const detections: DefectDetection[] = [
+    {
+      label: detectedLabel,
+      mapped_category: category,
+      confidence: 0.94,
+      severity,
+      source: 'deterministic_engine',
+    },
+  ];
 
   return {
     defect_category: category,
@@ -239,13 +724,14 @@ export async function analyzeDefectPhoto(
     description,
     repair_urgency: severity >= 3 ? 'High (SLA 14 Days)' : 'Standard (SLA 30 Days)',
     suggested_action: suggested,
+    detections,
+    vision_model: 'bbmp-engineering-heuristics',
     provider: 'deterministic_engine',
   };
 }
 
 /**
  * AI Auditor: Client-side Paired Before-and-After photo verification
- * Mirrors main:src/lib/ai-service.ts auditRepairPair() verbatim.
  */
 export async function auditRepairPair(
   input: AuditPairInput,
@@ -257,8 +743,22 @@ export async function auditRepairPair(
 
   if (groqKey && groqKey.startsWith('gsk_')) {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
     try {
+      const userContent: Array<Record<string, unknown>> = [
+        {
+          type: 'text',
+          text: `Defect Category: ${defectCategory || 'Pothole'}. Before photo record: ${beforeUrl}. Repair submission photo record: ${afterUrl}. Please perform audit verification.`,
+        },
+      ];
+
+      if (beforeUrl.startsWith('http') || beforeUrl.startsWith('data:image/')) {
+        userContent.push({ type: 'image_url', image_url: { url: beforeUrl } });
+      }
+      if (afterUrl.startsWith('http') || afterUrl.startsWith('data:image/')) {
+        userContent.push({ type: 'image_url', image_url: { url: afterUrl } });
+      }
+
       const response = await fetchFn('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         signal: controller.signal,
@@ -267,7 +767,7 @@ export async function auditRepairPair(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
+          model: 'qwen/qwen3.8-27b',
           messages: [
             {
               role: 'system',
@@ -281,7 +781,7 @@ export async function auditRepairPair(
             },
             {
               role: 'user',
-              content: `Defect Category: ${defectCategory || 'Pothole'}. Before photo record: ${beforeUrl}. Repair submission photo record: ${afterUrl}. Please perform audit verification.`,
+              content: userContent,
             },
           ],
           response_format: { type: 'json_object' },
@@ -341,7 +841,6 @@ export async function auditRepairPair(
 
 /**
  * Authority Notice Drafting (Formal Bengaluru BBMP Municipal SLA Notice)
- * Mirrors main:src/lib/ai-service.ts draftAuthorityNotice() verbatim.
  */
 export function draftAuthorityNotice(
   input: AuthorityNoticeDraftInput
@@ -384,7 +883,9 @@ This formal communication serves as an authenticated notice regarding an identif
    - Asset Name: ${assetName}
    - Defect Category: ${category}
    - Severity Level: ${severity} / 4 (${severity >= 3 ? 'HIGH PRIORITY' : 'STANDARD PRIORITY'})
-   - Location: Lat ${latStr}, Lng ${lngStr} (Bengaluru)
+   - Location: Lat ${latStr}, Lng ${lngStr} (Bengaluru)${
+     input.address ? `\n   - Street Address: ${input.address}` : ''
+   }
 
 2. TECHNICAL ASSESSMENT:
    - Summary: ${input.technicalSummary || 'Structural surface defect impacting public safety.'}

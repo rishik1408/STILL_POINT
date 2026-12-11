@@ -71,9 +71,20 @@ export default function LoginScreen() {
       return;
     }
 
-    if (mode === 'signup' && !fullName.trim()) {
-      setErrorMsg('Please enter your full name to create a Citizen account.');
+    if (!email.trim().includes('@')) {
+      setErrorMsg('Please enter a valid email address.');
       return;
+    }
+
+    if (mode === 'signup') {
+      if (!fullName.trim()) {
+        setErrorMsg('Please enter your full name to create a Citizen account.');
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg('Password must be at least 6 characters long.');
+        return;
+      }
     }
 
     setSubmitting(true);

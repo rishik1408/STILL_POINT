@@ -145,12 +145,17 @@ export default function CitizenMapScreen() {
   const handleWebViewMessage = (event: WebViewMessageEvent) => {
     try {
       const msg = JSON.parse(event.nativeEvent.data) as {
-        type: 'map_ready' | 'select_issue' | 'select_asset';
+        type: 'map_ready' | 'select_issue' | 'select_asset' | 'tile_fallback';
         id?: string;
+        provider?: string;
       };
 
       if (msg.type === 'map_ready') {
         setMapReady(true);
+        return;
+      }
+
+      if (msg.type === 'tile_fallback') {
         return;
       }
 

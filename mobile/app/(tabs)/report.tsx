@@ -39,7 +39,10 @@ import {
   Send,
   WifiOff,
 } from 'lucide-react-native';
-import { CameraCaptureModal } from '@/components/CameraCaptureModal';
+import {
+  CameraCaptureModal,
+  type GeotaggedCaptureResult,
+} from '@/components/CameraCaptureModal';
 import {
   Badge,
   Button,
@@ -58,6 +61,10 @@ import {
   routeIssueToAuthority,
   uploadMediaFromUri,
 } from '@/lib/data-service';
+import {
+  ADDRESS_PENDING_LABEL,
+  reverseGeocodeNominatim,
+} from '@/lib/geocoding';
 import {
   isNetStateOnline,
   offlineQueue,
@@ -111,6 +118,8 @@ export default function ReportDefectScreen() {
   });
   const [latText, setLatText] = useState(DEFAULT_COORDINATES.lat.toFixed(4));
   const [lngText, setLngText] = useState(DEFAULT_COORDINATES.lng.toFixed(4));
+  const [streetAddress, setStreetAddress] = useState<string>(ADDRESS_PENDING_LABEL);
+  const [addressPending, setAddressPending] = useState<boolean>(true);
   const [locationSource, setLocationSource] = useState<LocationSource>('manual');
   const [capturingGps, setCapturingGps] = useState(false);
   const [capturedAt, setCapturedAt] = useState<string>(new Date().toISOString());
@@ -151,11 +160,13 @@ export default function ReportDefectScreen() {
   const handleSyncQueue = useCallback(async () => {
     setIsSyncingQueue(true);
     try {
-      const summary = await offlineQueue.syncPendingDrafts(processOfflineDraft);
+      const summary = await offlineQueue.syncPendingDrafts(async (draft) => {
+        await processOfflineDraft(draft);
+      });
       await refreshPendingQueue();
       if (summary.syncedCount > 0) {
         setOfflineSavedBanner(
-          `Synchronized ${summary.syncedCount} offline report${summary.syncedCount > 1 ? 's' : ''} to STILL POINT.`
+          `Synchronized ${summary.syncedCount} offline report${summary.syncedCount > 1 ? 's' : ''} (including reverse-geocoded addresses) to STILL POINT.`
         );
       } else if (summary.failedCount > 0) {
         Alert.alert(
@@ -176,7 +187,9 @@ export default function ReportDefectScreen() {
       setIsOnline(onlineNow);
       if (onlineNow) {
         offlineQueue
-          .syncPendingDrafts(processOfflineDraft)
+          .syncPendingDrafts(async (draft) => {
+            await processOfflineDraft(draft);
+          })
           .then((summary) => {
             if (summary.processedIds.length > 0) {
               refreshPendingQueue();
@@ -188,7 +201,7 @@ export default function ReportDefectScreen() {
     return unsub;
   }, [refreshPendingQueue]);
 
-  // Acquire device GPS via expo-location
+  // Acquire device GPS via expo-location and reverse-geocode via OSM Nominatim
   const captureDeviceGps = useCallback(async () => {
     setCapturingGps(true);
     try {
@@ -210,6 +223,13 @@ export default function ReportDefectScreen() {
       setLngText(next.lng.toFixed(6));
       setLocationSource('gps');
       setCapturedAt(new Date(pos.timestamp || Date.now()).toISOString());
+
+      const net = await NetInfo.fetch();
+      const geo = await reverseGeocodeNominatim(next.lat, next.lng, {
+        isOnline: isNetStateOnline(net),
+      });
+      setStreetAddress(geo.address);
+      setAddressPending(geo.pending);
     } catch {
       Alert.alert('GPS Notice', 'Could not lock onto GPS signal. Using last known coordinates.');
     } finally {
@@ -222,9 +242,15 @@ export default function ReportDefectScreen() {
     captureDeviceGps();
   }, [captureDeviceGps]);
 
-  const handlePhotoCaptured = (result: { uri: string; width: number; height: number }) => {
+  const handlePhotoCaptured = (result: GeotaggedCaptureResult) => {
     setPhotoUri(result.uri);
-    setCapturedAt(new Date().toISOString());
+    setGpsLocation({ lat: result.lat, lng: result.lng });
+    setLatText(result.lat.toFixed(6));
+    setLngText(result.lng.toFixed(6));
+    setStreetAddress(result.address);
+    setAddressPending(result.addressPending);
+    setLocationSource('gps');
+    setCapturedAt(result.timestamp);
     setStepError(null);
     setOfflineSavedBanner(null);
   };
@@ -249,13 +275,15 @@ export default function ReportDefectScreen() {
         photoUri,
         lat: coords.lat,
         lng: coords.lng,
+        address: isOnline ? streetAddress : ADDRESS_PENDING_LABEL,
+        addressPending: !isOnline || addressPending,
         locationSource,
         timestamp: capturedAt,
         note: citizenNote,
       });
       await refreshPendingQueue();
       setOfflineSavedBanner(
-        'Saved locally to offline SQLite queue. It will automatically upload and route when connectivity returns.'
+        'Saved watermarked JPEG to offline SQLite queue ("Address pending sync"). It will auto-geocode and upload once connectivity returns.'
       );
       setPhotoUri(null);
       setCitizenNote('');
@@ -349,6 +377,7 @@ export default function ReportDefectScreen() {
       severity: verifiedSeverity,
       lat: coords.lat,
       lng: coords.lng,
+      address: !addressPending ? streetAddress : undefined,
       technicalSummary: verifiedSummary,
       suggestedAction: aiRawResult?.suggested_action,
       userNote: citizenNote,
@@ -470,30 +499,45 @@ export default function ReportDefectScreen() {
 
       {/* Pending Offline Drafts Queue Banner */}
       {pendingDrafts.length > 0 ? (
-        <View style={styles.queueBanner}>
-          <View style={styles.queueBannerLeft}>
-            <CloudOff size={16} color={COLORS.clayText} />
-            <View style={styles.flex}>
-              <Text style={styles.queueBannerTitle}>
-                {pendingDrafts.length} Pending Offline Report
-                {pendingDrafts.length > 1 ? 's' : ''}
-              </Text>
-              <Text style={styles.queueBannerSub}>
-                {isOnline
-                  ? 'Connection restored — ready to synchronize.'
-                  : 'Waiting for cellular or Wi-Fi connection.'}
-              </Text>
+        <View style={styles.queueBannerCard}>
+          <View style={styles.queueBannerTop}>
+            <View style={styles.queueBannerLeft}>
+              <CloudOff size={16} color={COLORS.clayText} />
+              <View style={styles.flex}>
+                <Text style={styles.queueBannerTitle}>
+                  {pendingDrafts.length} Pending Offline Report
+                  {pendingDrafts.length > 1 ? 's' : ''}
+                </Text>
+                <Text style={styles.queueBannerSub}>
+                  {isOnline
+                    ? 'Connection restored — ready to geocode & synchronize.'
+                    : 'Waiting for cellular or Wi-Fi connection.'}
+                </Text>
+              </View>
             </View>
+            {isOnline ? (
+              <Button
+                title="Sync Now"
+                variant="clay"
+                size="sm"
+                loading={isSyncingQueue}
+                onPress={handleSyncQueue}
+              />
+            ) : null}
           </View>
-          {isOnline ? (
-            <Button
-              title="Sync Now"
-              variant="clay"
-              size="sm"
-              loading={isSyncingQueue}
-              onPress={handleSyncQueue}
-            />
-          ) : null}
+          <View style={styles.queueItemsList}>
+            {pendingDrafts.slice(0, 3).map((d) => (
+              <View key={d.id} style={styles.queueItemRow}>
+                <Text style={styles.queueItemCoords} numberOfLines={1}>
+                  #{d.id} · {d.address}
+                </Text>
+                <Badge
+                  label={d.syncStatus.toUpperCase()}
+                  variant={d.syncStatus === 'failed' ? 'red' : 'amber'}
+                />
+              </View>
+            ))}
+          </View>
         </View>
       ) : null}
 
@@ -595,6 +639,15 @@ export default function ReportDefectScreen() {
                 />
               </View>
             </View>
+
+            <View style={styles.addressRow}>
+              <Text style={styles.fieldLabel}>
+                {addressPending ? 'REVERSE GEOCODING (OFFLINE)' : 'STREET ADDRESS (NOMINATIM)'}
+              </Text>
+              <Text style={styles.addressValue} numberOfLines={2}>
+                {streetAddress}
+              </Text>
+            </View>
           </View>
 
           {/* Citizen Note */}
@@ -693,6 +746,37 @@ export default function ReportDefectScreen() {
                   </Text>
                 ) : null}
               </View>
+
+              {/* Vision Transformer Open-Vocabulary Detections */}
+              {aiRawResult.detections && aiRawResult.detections.length > 0 ? (
+                <View style={styles.detectionsBox}>
+                  <View style={styles.gpsHeader}>
+                    <Text style={styles.metricLabel}>VISION TRANSFORMER DETECTIONS</Text>
+                    <Badge
+                      label={aiRawResult.vision_model || aiRawResult.provider || 'vision'}
+                      variant="sage"
+                    />
+                  </View>
+                  {aiRawResult.detections.map((det, idx) => (
+                    <View key={`${det.label}-${idx}`} style={styles.detectionRow}>
+                      <View style={styles.flex}>
+                        <Text style={styles.detectionLabel}>
+                          {det.label.toUpperCase()} → {det.mapped_category}
+                        </Text>
+                        <Text style={styles.detectionMeta}>
+                          Confidence {(det.confidence * 100).toFixed(0)}% · Source: {det.source}
+                          {det.box
+                            ? ` · BBox [${Math.round(det.box.xmin)}, ${Math.round(
+                                det.box.ymin
+                              )}, ${Math.round(det.box.xmax)}, ${Math.round(det.box.ymax)}]`
+                            : ''}
+                        </Text>
+                      </View>
+                      <SeverityBadge severity={det.severity} />
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
               <View style={styles.btnRow}>
                 <Button
@@ -1502,5 +1586,81 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 10,
     marginTop: 6,
+  },
+  queueBannerCard: {
+    padding: 12,
+    borderRadius: RADII.md,
+    backgroundColor: 'rgba(197, 138, 102, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(197, 138, 102, 0.35)',
+    gap: 10,
+  },
+  queueBannerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  queueItemsList: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(197, 138, 102, 0.28)',
+    paddingTop: 8,
+    gap: 6,
+  },
+  queueItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  queueItemCoords: {
+    flex: 1,
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 10,
+    color: COLORS.bark,
+  },
+  addressRow: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.linen,
+    paddingTop: 8,
+    gap: 2,
+  },
+  addressValue: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.medium,
+    color: COLORS.bark,
+    lineHeight: 17,
+  },
+  detectionsBox: {
+    backgroundColor: COLORS.stone,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    padding: 12,
+    gap: 8,
+  },
+  detectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    padding: 10,
+  },
+  detectionLabel: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 10,
+    fontWeight: FONT_WEIGHTS.bold,
+    color: COLORS.bark,
+  },
+  detectionMeta: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 9,
+    color: COLORS.moss,
+    marginTop: 2,
   },
 });

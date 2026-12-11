@@ -41,7 +41,9 @@ function RootNavigator() {
   // Background auto-sync for queued offline reports when connectivity returns
   useEffect(() => {
     if (!user) return;
-    const unsubscribe = subscribeToOfflineAutoSync(processOfflineDraft);
+    const unsubscribe = subscribeToOfflineAutoSync(async (draft) => {
+      await processOfflineDraft(draft);
+    });
     return unsubscribe;
   }, [user]);
 

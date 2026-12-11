@@ -19,8 +19,20 @@ export function getApiBaseUrl(): string {
   return raw.replace(/\/$/, '');
 }
 
+export function getCartoApiKey(): string {
+  return process.env.EXPO_PUBLIC_CARTO_API_KEY?.trim() || '';
+}
+
+export function getHuggingFaceApiKey(): string {
+  return process.env.EXPO_PUBLIC_HF_API_KEY?.trim() || '';
+}
+
 export function getGroqApiKey(): string {
   return process.env.EXPO_PUBLIC_GROQ_API_KEY?.trim() || '';
+}
+
+export function getGeminiApiKey(): string {
+  return process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim() || '';
 }
 
 export function isSupabaseConfigured(): boolean {
@@ -37,5 +49,10 @@ export function isSupabaseConfigured(): boolean {
 
 export function isApiConfigured(): boolean {
   const base = getApiBaseUrl();
-  return Boolean(base && base.startsWith('http') && !base.includes('your-stillpoint-web-app'));
+  return Boolean(
+    base &&
+      base.startsWith('http') &&
+      !base.includes('your-stillpoint-web-app') &&
+      !base.includes('your-stillpoint-api')
+  );
 }

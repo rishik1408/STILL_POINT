@@ -1,13 +1,15 @@
 // ============================================================
 // STILL POINT Mobile Offline Queue (Mirroring src/lib/offline-db.ts)
 // Uses expo-sqlite + expo-file-system + @react-native-community/netinfo
-// Persists compressed photos and metadata locally while offline
-// and synchronises automatically once connectivity returns.
+// Persists compressed watermarked photos, coordinates, and pending
+// reverse-geocoded addresses locally while offline and synchronises
+// automatically once connectivity returns.
 // ============================================================
 
 import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
+import { ADDRESS_PENDING_LABEL } from '@/lib/geocoding';
 import { LocationSource, OfflineDraftRecord, OfflineSyncStatus } from '@/types';
 
 const DB_NAME = 'piams-offline.db';
@@ -35,6 +37,8 @@ interface RawDraftRow {
   photo_uri: string;
   lat: number | null;
   lng: number | null;
+  address?: string | null;
+  address_pending?: number | null;
   location_source: string;
   timestamp: string;
   note: string;
@@ -48,6 +52,8 @@ export interface EnqueueOfflineDraftInput {
   photoUri: string;
   lat: number | null;
   lng: number | null;
+  address?: string;
+  addressPending?: boolean;
   locationSource: LocationSource;
   timestamp?: string;
   note?: string;
@@ -63,16 +69,28 @@ export interface SyncBatchSummary {
 }
 
 function mapRowToDraft(row: RawDraftRow): OfflineDraftRecord {
+  const address =
+    typeof row.address === 'string' && row.address.trim()
+      ? row.address
+      : ADDRESS_PENDING_LABEL;
+  const addressPending =
+    typeof row.address_pending === 'number'
+      ? row.address_pending === 1
+      : address === ADDRESS_PENDING_LABEL;
+
   return {
     id: row.id,
     photoUri: row.photo_uri,
     lat: row.lat,
     lng: row.lng,
+    address,
+    addressPending,
     locationSource: (row.location_source as LocationSource) || 'gps',
     timestamp: row.timestamp,
     note: row.note || '',
     synced: row.synced === 1,
-    syncStatus: (row.sync_status as OfflineSyncStatus) || (row.synced === 1 ? 'synced' : 'pending'),
+    syncStatus:
+      (row.sync_status as OfflineSyncStatus) || (row.synced === 1 ? 'synced' : 'pending'),
     lastError: row.last_error,
     createdAt: row.created_at,
   };
@@ -139,6 +157,8 @@ export class OfflineQueueService {
             photo_uri TEXT NOT NULL,
             lat REAL,
             lng REAL,
+            address TEXT NOT NULL DEFAULT 'Address pending sync',
+            address_pending INTEGER NOT NULL DEFAULT 1,
             location_source TEXT NOT NULL DEFAULT 'gps',
             timestamp TEXT NOT NULL,
             note TEXT NOT NULL DEFAULT '',
@@ -148,6 +168,23 @@ export class OfflineQueueService {
             created_at TEXT NOT NULL
           );
         `);
+
+        // Backwards-compatible column migration for pre-existing local SQLite databases
+        try {
+          await db.execAsync(
+            `ALTER TABLE offline_drafts ADD COLUMN address TEXT NOT NULL DEFAULT 'Address pending sync';`
+          );
+        } catch {
+          // Column already exists
+        }
+        try {
+          await db.execAsync(
+            `ALTER TABLE offline_drafts ADD COLUMN address_pending INTEGER NOT NULL DEFAULT 1;`
+          );
+        } catch {
+          // Column already exists
+        }
+
         return db;
       })();
     }
@@ -155,7 +192,7 @@ export class OfflineQueueService {
   }
 
   /**
-   * Copies the compressed photo into durable storage and inserts a pending draft row.
+   * Copies the compressed watermarked photo into durable storage and inserts a pending draft row.
    */
   async enqueueDraft(input: EnqueueOfflineDraftInput): Promise<OfflineDraftRecord> {
     const db = await this.getDb();
@@ -163,14 +200,21 @@ export class OfflineQueueService {
     const nowIso = new Date().toISOString();
     const timestamp = input.timestamp || nowIso;
     const note = input.note ?? '';
+    const address = input.address?.trim() || ADDRESS_PENDING_LABEL;
+    const addressPending =
+      input.addressPending !== undefined
+        ? input.addressPending
+        : address === ADDRESS_PENDING_LABEL;
 
     const result = await db.runAsync(
       `INSERT INTO offline_drafts
-        (photo_uri, lat, lng, location_source, timestamp, note, synced, sync_status, last_error, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, 'pending', NULL, ?)`,
+        (photo_uri, lat, lng, address, address_pending, location_source, timestamp, note, synced, sync_status, last_error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending', NULL, ?)`,
       persistedUri,
       input.lat,
       input.lng,
+      address,
+      addressPending ? 1 : 0,
       input.locationSource,
       timestamp,
       note,
@@ -182,6 +226,8 @@ export class OfflineQueueService {
       photoUri: persistedUri,
       lat: input.lat,
       lng: input.lng,
+      address,
+      addressPending,
       locationSource: input.locationSource,
       timestamp,
       note,
@@ -215,6 +261,20 @@ export class OfflineQueueService {
       id
     );
     return row ? mapRowToDraft(row) : null;
+  }
+
+  async updateDraftAddress(
+    id: number,
+    address: string,
+    addressPending: boolean
+  ): Promise<void> {
+    const db = await this.getDb();
+    await db.runAsync(
+      `UPDATE offline_drafts SET address = ?, address_pending = ? WHERE id = ?`,
+      address,
+      addressPending ? 1 : 0,
+      id
+    );
   }
 
   async markSyncing(id: number): Promise<void> {

@@ -1,6 +1,7 @@
 // ============================================================
 // STILL POINT Mobile Auth Context
 // Supabase Auth persisted via expo-secure-store + strict Official Role Guard
+// Resilient to unmigrated profiles table (PGRST205) and surfaces clear errors.
 // ============================================================
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
@@ -28,28 +29,102 @@ interface AuthContextValue {
   loading: boolean;
   officialBlockNotice: OfficialBlockNotice | null;
   clearOfficialBlockNotice: () => void;
-  signInWithPassword: (email: string, password: string) => Promise<{ error?: string; blockedOfficial?: boolean }>;
-  signUpCitizen: (email: string, password: string, fullName: string) => Promise<{ error?: string; needsConfirmation?: boolean }>;
+  signInWithPassword: (
+    email: string,
+    password: string
+  ) => Promise<{ error?: string; blockedOfficial?: boolean }>;
+  signUpCitizen: (
+    email: string,
+    password: string,
+    fullName: string
+  ) => Promise<{ error?: string; needsConfirmation?: boolean }>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-async function loadUserProfile(userId: string, email?: string, metadataRole?: unknown): Promise<Profile> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .single();
+/**
+ * Translates raw Supabase Auth / PostgREST errors into clear user-facing UI messages.
+ */
+export function formatAuthError(rawMessage: string): string {
+  const msg = (rawMessage || '').trim();
+  const lower = msg.toLowerCase();
 
-  if (!error && data) {
-    return data as Profile;
+  if (lower.includes('invalid login credentials')) {
+    return 'Incorrect email or password. Double-check your credentials or create a new Citizen account.';
+  }
+  if (lower.includes('email not confirmed')) {
+    return 'Your email address is not confirmed yet. Check your inbox for the verification link.';
+  }
+  if (lower.includes('user already registered') || lower.includes('already exists')) {
+    return 'An account with this email already exists. Switch to "Sign In to Account" instead.';
+  }
+  if (lower.includes('password should be at least') || lower.includes('weak password')) {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (lower.includes('invalid email') || lower.includes('unable to validate email')) {
+    return 'Please enter a valid email address (e.g. name@domain.com).';
+  }
+  if (lower.includes('database error saving new user')) {
+    return 'Account registration triggered a Supabase profiles table error. Apply the PIAMS SQL migration and run NOTIFY pgrst, \'reload schema\' in the Supabase SQL Editor.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests')) {
+    return 'Too many authentication attempts. Please wait a minute and try again.';
+  }
+  if (lower.includes('network request failed') || lower.includes('fetch failed')) {
+    return 'Cannot reach Supabase right now. Check your internet connection and verify EXPO_PUBLIC_SUPABASE_URL.';
+  }
+
+  return msg || 'Authentication failed. Please try again.';
+}
+
+async function loadUserProfile(
+  userId: string,
+  email?: string,
+  metadata?: Record<string, unknown>
+): Promise<Profile> {
+  const metadataRole = metadata?.role;
+  const fallbackName =
+    (typeof metadata?.full_name === 'string' && metadata.full_name.trim()) ||
+    email?.split('@')[0] ||
+    'Civic Citizen';
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+
+    if (!error && data) {
+      return data as Profile;
+    }
+
+    // Attempt best-effort profile creation if the table exists but row is absent
+    if (error && error.code === 'PGRST116') {
+      const insertRow = {
+        id: userId,
+        full_name: fallbackName,
+        role: metadataRole === 'official' ? 'official' : 'user',
+        authority_id: null,
+      };
+      const { data: created } = await supabase
+        .from('profiles')
+        .upsert(insertRow, { onConflict: 'id' })
+        .select('*')
+        .single();
+      if (created) {
+        return created as Profile;
+      }
+    }
+  } catch {
+    // Gracefully fall back to auth metadata if profiles table is not yet in schema cache
   }
 
   return {
     id: userId,
-    full_name: email?.split('@')[0] || 'Civic Citizen',
+    full_name: fallbackName,
     role: metadataRole === 'official' ? 'official' : 'user',
     authority_id: null,
     created_at: new Date().toISOString(),
@@ -64,7 +139,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     useState<OfficialBlockNotice | null>(null);
 
   const applySessionUser = useCallback(
-    async (sessionUser: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null) => {
+    async (
+      sessionUser: {
+        id: string;
+        email?: string;
+        user_metadata?: Record<string, unknown>;
+      } | null
+    ) => {
       if (!sessionUser) {
         setUser(null);
         setProfile(null);
@@ -75,12 +156,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const loadedProfile = await loadUserProfile(
         sessionUser.id,
         sessionUser.email,
-        sessionUser.user_metadata?.role
+        sessionUser.user_metadata
       );
 
-      const decision = canProfileAccessMobileApp(loadedProfile, sessionUser.user_metadata?.role);
+      const decision = canProfileAccessMobileApp(
+        loadedProfile,
+        sessionUser.user_metadata?.role
+      );
       if (!decision.allowed) {
-        // Strictly block officials from mobile dashboard and clear their mobile session
         const supabase = getSupabaseClient();
         await supabase.auth.signOut().catch(() => {});
         setUser(null);
@@ -131,43 +214,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithPassword = useCallback(
     async (email: string, password: string) => {
       setOfficialBlockNotice(null);
-      const supabase = getSupabaseClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-
-      if (error) {
-        return { error: error.message };
+      const trimmedEmail = email.trim().toLowerCase();
+      if (!trimmedEmail.includes('@')) {
+        return { error: 'Please enter a valid email address.' };
       }
 
-      if (data.user) {
-        const loadedProfile = await loadUserProfile(
-          data.user.id,
-          data.user.email,
-          data.user.user_metadata?.role
-        );
-        const decision = canProfileAccessMobileApp(
-          loadedProfile,
-          data.user.user_metadata?.role
-        );
+      try {
+        const supabase = getSupabaseClient();
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
 
-        if (!decision.allowed) {
-          await supabase.auth.signOut().catch(() => {});
-          setUser(null);
-          setProfile(null);
-          setOfficialBlockNotice({
-            title: decision.title || OFFICIAL_BLOCK_TITLE,
-            message: decision.message || OFFICIAL_BLOCK_MESSAGE,
-          });
-          return { blockedOfficial: true };
+        if (error) {
+          return { error: formatAuthError(error.message) };
         }
 
-        setUser({ id: data.user.id, email: data.user.email });
-        setProfile(loadedProfile);
-      }
+        if (data.user) {
+          const loadedProfile = await loadUserProfile(
+            data.user.id,
+            data.user.email,
+            data.user.user_metadata
+          );
+          const decision = canProfileAccessMobileApp(
+            loadedProfile,
+            data.user.user_metadata?.role
+          );
 
-      return {};
+          if (!decision.allowed) {
+            await supabase.auth.signOut().catch(() => {});
+            setUser(null);
+            setProfile(null);
+            setOfficialBlockNotice({
+              title: decision.title || OFFICIAL_BLOCK_TITLE,
+              message: decision.message || OFFICIAL_BLOCK_MESSAGE,
+            });
+            return { blockedOfficial: true };
+          }
+
+          setUser({ id: data.user.id, email: data.user.email });
+          setProfile(loadedProfile);
+        }
+
+        return {};
+      } catch (err) {
+        return {
+          error: formatAuthError(
+            err instanceof Error ? err.message : 'Unable to sign in.'
+          ),
+        };
+      }
     },
     []
   );
@@ -175,31 +271,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signUpCitizen = useCallback(
     async (email: string, password: string, fullName: string) => {
       setOfficialBlockNotice(null);
-      const supabase = getSupabaseClient();
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            full_name: fullName.trim(),
-            role: 'user',
-            authority_id: null,
+      const trimmedEmail = email.trim().toLowerCase();
+      const trimmedName = fullName.trim();
+
+      if (!trimmedName) {
+        return { error: 'Please enter your full name.' };
+      }
+      if (!trimmedEmail.includes('@')) {
+        return { error: 'Please enter a valid email address.' };
+      }
+      if (password.length < 6) {
+        return { error: 'Password must be at least 6 characters long.' };
+      }
+
+      try {
+        const supabase = getSupabaseClient();
+        const { data, error } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: {
+            data: {
+              full_name: trimmedName,
+              role: 'user',
+            },
           },
-        },
-      });
+        });
 
-      if (error) {
-        return { error: error.message };
-      }
+        if (error) {
+          return { error: formatAuthError(error.message) };
+        }
 
-      if (!data.session) {
-        return { needsConfirmation: true };
-      }
+        // Supabase returns empty identities when email already exists under certain configs
+        if (
+          data.user &&
+          Array.isArray(data.user.identities) &&
+          data.user.identities.length === 0
+        ) {
+          return {
+            error:
+              'An account with this email is already registered. Please sign in instead.',
+          };
+        }
 
-      if (data.user) {
-        await applySessionUser(data.user);
+        if (!data.session) {
+          return { needsConfirmation: true };
+        }
+
+        if (data.user) {
+          await applySessionUser(data.user);
+        }
+        return {};
+      } catch (err) {
+        return {
+          error: formatAuthError(
+            err instanceof Error ? err.message : 'Unable to create account.'
+          ),
+        };
       }
-      return {};
     },
     [applySessionUser]
   );

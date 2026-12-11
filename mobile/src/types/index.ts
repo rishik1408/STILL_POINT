@@ -116,6 +116,22 @@ export interface Outbox {
 
 // ==================== AI & API Schema Types ====================
 
+export interface BoundingBox {
+  xmin: number;
+  ymin: number;
+  xmax: number;
+  ymax: number;
+}
+
+export interface DefectDetection {
+  label: string;
+  mapped_category: DefectCategory;
+  confidence: number;
+  severity: number;
+  box?: BoundingBox;
+  source: 'grounding_dino' | 'qwen3_vl' | 'gemini_vision' | 'deterministic_engine';
+}
+
 export interface AIReportResult {
   defect_category: DefectCategory;
   severity: number;
@@ -125,6 +141,8 @@ export interface AIReportResult {
   description?: string;
   suggested_action?: string;
   repair_urgency?: string;
+  detections?: DefectDetection[];
+  vision_model?: string;
   provider?: string;
 }
 
@@ -200,6 +218,8 @@ export interface OfflineDraftRecord {
   photoUri: string;
   lat: number | null;
   lng: number | null;
+  address: string;
+  addressPending: boolean;
   locationSource: LocationSource;
   timestamp: string;
   note: string;

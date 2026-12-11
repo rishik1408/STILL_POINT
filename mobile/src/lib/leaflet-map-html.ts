@@ -2,9 +2,11 @@
 // STILL POINT Leaflet WebView HTML Generator
 // Replicates src/components/map/MapView.tsx markers, pulsing
 // critical-issue indicators, ward polygons, and postMessage bridge.
-// Uses free OpenStreetMap / Carto tiles (zero Google Maps API keys).
+// Uses CARTO Voyager tiles with EXPO_PUBLIC_CARTO_API_KEY and
+// automatic Leaflet tileerror fallback to OpenStreetMap tiles.
 // ============================================================
 
+import { getCartoApiKey } from '@/lib/config';
 import {
   COLORS,
   DEFAULT_COORDINATES,
@@ -13,6 +15,66 @@ import {
   SEVERITY_CONFIG,
 } from '@/theme/tokens';
 import { Asset, Authority, Issue } from '@/types';
+
+export const CARTO_VOYAGER_BASE_URL =
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+export const OSM_FALLBACK_TILE_URL =
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+export const CARTO_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://carto.com/attributions">CARTO</a>';
+export const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+/**
+ * Builds the CARTO basemap tile template URL, appending ?key=<apiKey> when provided.
+ */
+export function buildCartoTileUrl(cartoApiKey?: string): string {
+  const trimmed = (cartoApiKey ?? getCartoApiKey()).trim();
+  if (!trimmed) {
+    return CARTO_VOYAGER_BASE_URL;
+  }
+  return `${CARTO_VOYAGER_BASE_URL}?key=${encodeURIComponent(trimmed)}`;
+}
+
+/**
+ * Computes Web Mercator XYZ tile coordinates for a given lat/lng and zoom level.
+ */
+export function latLngToTileXY(
+  lat: number,
+  lng: number,
+  zoom: number
+): { x: number; y: number; z: number } {
+  const z = Math.max(0, Math.min(19, Math.round(zoom)));
+  const latRad = (lat * Math.PI) / 180;
+  const n = Math.pow(2, z);
+  const x = Math.floor(((lng + 180) / 360) * n);
+  const y = Math.floor(
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n
+  );
+  return {
+    x: Math.max(0, Math.min(n - 1, x)),
+    y: Math.max(0, Math.min(n - 1, y)),
+    z,
+  };
+}
+
+/**
+ * Builds a single static CARTO (with ?key=) or OSM fallback tile URL for camera mini-map thumbnails.
+ */
+export function buildStaticMiniMapTileUrls(
+  lat: number,
+  lng: number,
+  zoom = 16,
+  cartoApiKey?: string
+): { primaryUrl: string; fallbackUrl: string } {
+  const { x, y, z } = latLngToTileXY(lat, lng, zoom);
+  const trimmed = (cartoApiKey ?? getCartoApiKey()).trim();
+  const base = `https://a.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}.png`;
+  return {
+    primaryUrl: trimmed ? `${base}?key=${encodeURIComponent(trimmed)}` : base,
+    fallbackUrl: `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
+  };
+}
 
 export interface SerializedMapPayload {
   assets: Array<{
@@ -97,11 +159,13 @@ export function serializeMapData(
 
 /**
  * Generates a self-contained Leaflet HTML document with exact Stone & Sage
- * severity markers, pulsing critical rings, and postMessage pin click bridge.
+ * severity markers, pulsing critical rings, CARTO API-keyed tiles with
+ * automatic OpenStreetMap fallback on tileerror, and postMessage pin click bridge.
  */
 export function buildLeafletMapHtml(
   center: [number, number] = MAP_DEFAULT_CENTER,
-  zoom: number = MAP_DEFAULT_ZOOM
+  zoom: number = MAP_DEFAULT_ZOOM,
+  cartoApiKey?: string
 ): string {
   const severityColorsJson = JSON.stringify({
     1: SEVERITY_CONFIG[1].color,
@@ -109,6 +173,8 @@ export function buildLeafletMapHtml(
     3: SEVERITY_CONFIG[3].color,
     4: SEVERITY_CONFIG[4].color,
   });
+
+  const cartoTileUrl = buildCartoTileUrl(cartoApiKey);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -139,7 +205,7 @@ export function buildLeafletMapHtml(
     }
     .leaflet-control-attribution {
       font-size: 9px !important;
-      background: rgba(246, 244, 239, 0.85) !important;
+      background: rgba(246, 244, 239, 0.88) !important;
       color: ${COLORS.moss} !important;
     }
   </style>
@@ -149,21 +215,37 @@ export function buildLeafletMapHtml(
   <script>
     (function () {
       var SEVERITY_COLORS = ${severityColorsJson};
+      var CARTO_URL = ${JSON.stringify(cartoTileUrl)};
+      var OSM_URL = ${JSON.stringify(OSM_FALLBACK_TILE_URL)};
       var map = L.map('map', { zoomControl: true }).setView([${center[0]}, ${center[1]}], ${zoom});
-
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        maxZoom: 19,
-        subdomains: 'abcd',
-        attribution: '&copy; OpenStreetMap &copy; CARTO'
-      }).addTo(map);
-
-      var overlayGroup = L.layerGroup().addTo(map);
 
       function postToRN(payload) {
         if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
           window.ReactNativeWebView.postMessage(JSON.stringify(payload));
         }
       }
+
+      var usingOsmFallback = false;
+      var cartoLayer = L.tileLayer(CARTO_URL, {
+        maxZoom: 19,
+        subdomains: 'abcd',
+        attribution: ${JSON.stringify(CARTO_ATTRIBUTION)}
+      }).addTo(map);
+
+      cartoLayer.on('tileerror', function () {
+        if (usingOsmFallback) return;
+        usingOsmFallback = true;
+        try {
+          map.removeLayer(cartoLayer);
+        } catch (e) {}
+        L.tileLayer(OSM_URL, {
+          maxZoom: 19,
+          attribution: ${JSON.stringify(OSM_ATTRIBUTION)}
+        }).addTo(map);
+        postToRN({ type: 'tile_fallback', provider: 'openstreetmap' });
+      });
+
+      var overlayGroup = L.layerGroup().addTo(map);
 
       function createIssueIcon(severity, status) {
         var color = SEVERITY_COLORS[severity] || '${COLORS.moss}';

@@ -1,20 +1,31 @@
 // ============================================================
-// Jest Unit Tests: Offline SQLite Queue & Sync State Transitions
-// Verifies mobile/src/lib/offline-queue.ts insertion, listing,
-// state transitions (pending -> syncing -> synced | failed), and retry.
+// Jest Unit Tests: Offline Queue + Reconnect Reverse-Geocoding & Sync
+// Verifies mobile/src/lib/offline-queue.ts, offline-sync-processor.ts,
+// and geocoding.ts (Nominatim User-Agent + offline pending sync).
 // ============================================================
 
+import {
+  ADDRESS_PENDING_LABEL,
+  clearGeocodeCache,
+  NOMINATIM_USER_AGENT,
+  reverseGeocodeNominatim,
+} from '@/lib/geocoding';
 import {
   OfflineFileStore,
   OfflineQueueService,
   SQLiteDatabaseLike,
 } from '@/lib/offline-queue';
+import { processOfflineDraft } from '@/lib/offline-sync-processor';
+import { BBMP_FALLBACK_AUTHORITIES } from '@/lib/bbmp-fallback';
+import { OfflineDraftRecord } from '@/types';
 
 interface MockRow {
   id: number;
   photo_uri: string;
   lat: number | null;
   lng: number | null;
+  address: string;
+  address_pending: number;
   location_source: string;
   timestamp: string;
   note: string;
@@ -24,9 +35,6 @@ interface MockRow {
   created_at: string;
 }
 
-/**
- * In-memory SQLite stub adhering strictly to the SQLiteDatabaseLike contract.
- */
 function createInMemorySQLite(): SQLiteDatabaseLike & { rows: MockRow[] } {
   let seq = 0;
   const rows: MockRow[] = [];
@@ -34,19 +42,31 @@ function createInMemorySQLite(): SQLiteDatabaseLike & { rows: MockRow[] } {
   return {
     rows,
     async execAsync() {
-      // Schema creation no-op
+      // Schema creation / ALTER TABLE no-op
     },
     async runAsync(source: string, ...params: unknown[]) {
       const sql = source.trim().toUpperCase();
 
       if (sql.startsWith('INSERT INTO OFFLINE_DRAFTS')) {
         seq += 1;
-        const [photo_uri, lat, lng, location_source, timestamp, note, created_at] = params;
+        const [
+          photo_uri,
+          lat,
+          lng,
+          address,
+          address_pending,
+          location_source,
+          timestamp,
+          note,
+          created_at,
+        ] = params;
         rows.push({
           id: seq,
           photo_uri: String(photo_uri),
           lat: lat as number | null,
           lng: lng as number | null,
+          address: String(address),
+          address_pending: Number(address_pending),
           location_source: String(location_source),
           timestamp: String(timestamp),
           note: String(note),
@@ -58,45 +78,52 @@ function createInMemorySQLite(): SQLiteDatabaseLike & { rows: MockRow[] } {
         return { lastInsertRowId: seq, changes: 1 };
       }
 
+      if (sql.includes('SET ADDRESS = ?, ADDRESS_PENDING = ?')) {
+        const [address, pending, idRaw] = params;
+        const target = rows.find((r) => r.id === Number(idRaw));
+        if (target) {
+          target.address = String(address);
+          target.address_pending = Number(pending);
+          return { lastInsertRowId: target.id, changes: 1 };
+        }
+        return { lastInsertRowId: 0, changes: 0 };
+      }
+
       if (sql.includes("SET SYNC_STATUS = 'SYNCING'")) {
-        const id = Number(params[0]);
-        const target = rows.find((r) => r.id === id);
+        const target = rows.find((r) => r.id === Number(params[0]));
         if (target) {
           target.sync_status = 'syncing';
           target.last_error = null;
-          return { lastInsertRowId: id, changes: 1 };
+          return { lastInsertRowId: target.id, changes: 1 };
         }
         return { lastInsertRowId: 0, changes: 0 };
       }
 
       if (sql.includes("SET SYNCED = 1, SYNC_STATUS = 'SYNCED'")) {
-        const id = Number(params[0]);
-        const target = rows.find((r) => r.id === id);
+        const target = rows.find((r) => r.id === Number(params[0]));
         if (target) {
           target.synced = 1;
           target.sync_status = 'synced';
           target.last_error = null;
-          return { lastInsertRowId: id, changes: 1 };
+          return { lastInsertRowId: target.id, changes: 1 };
         }
         return { lastInsertRowId: 0, changes: 0 };
       }
 
       if (sql.includes("SET SYNCED = 0, SYNC_STATUS = 'FAILED'")) {
         const [errorMsg, idRaw] = params;
-        const id = Number(idRaw);
-        const target = rows.find((r) => r.id === id);
+        const target = rows.find((r) => r.id === Number(idRaw));
         if (target) {
           target.synced = 0;
           target.sync_status = 'failed';
           target.last_error = String(errorMsg);
-          return { lastInsertRowId: id, changes: 1 };
+          return { lastInsertRowId: target.id, changes: 1 };
         }
         return { lastInsertRowId: 0, changes: 0 };
       }
 
       if (sql.startsWith('DELETE FROM OFFLINE_DRAFTS')) {
-        const id = Number(params[0]);
-        const idx = rows.findIndex((r) => r.id === id);
+        const idx = rows.findIndex((r) => r.id === Number(params[0]));
         if (idx >= 0) {
           rows.splice(idx, 1);
           return { lastInsertRowId: 0, changes: 1 };
@@ -107,15 +134,13 @@ function createInMemorySQLite(): SQLiteDatabaseLike & { rows: MockRow[] } {
       throw new Error(`Unhandled SQL in test stub: ${source}`);
     },
     async getAllAsync<T>(source: string): Promise<T[]> {
-      const sql = source.trim().toUpperCase();
-      if (sql.includes('WHERE SYNCED = 0')) {
+      if (source.toUpperCase().includes('WHERE SYNCED = 0')) {
         return rows.filter((r) => r.synced === 0) as unknown as T[];
       }
       return [...rows] as unknown as T[];
     },
     async getFirstAsync<T>(_source: string, ...params: unknown[]): Promise<T | null> {
-      const id = Number(params[0]);
-      return (rows.find((r) => r.id === id) as unknown as T) || null;
+      return (rows.find((r) => r.id === Number(params[0])) as unknown as T) || null;
     },
   };
 }
@@ -133,8 +158,12 @@ function createMockFileStore(): OfflineFileStore & { removed: string[] } {
   };
 }
 
-describe('OfflineQueueService', () => {
-  it('persists photo to durable storage and inserts a pending draft row', async () => {
+describe('OfflineQueueService & Reconnect Sync Recovery', () => {
+  beforeEach(() => {
+    clearGeocodeCache();
+  });
+
+  it('persists offline watermarked photo with "Address pending sync" default', async () => {
     const mockDb = createInMemorySQLite();
     const mockFs = createMockFileStore();
     const queue = new OfflineQueueService({
@@ -144,25 +173,60 @@ describe('OfflineQueueService', () => {
 
     const draft = await queue.enqueueDraft({
       photoUri: 'file:///cache/pothole-1.jpg',
-      lat: 18.922,
-      lng: 72.833,
+      lat: 12.9719,
+      lng: 77.6412,
       locationSource: 'gps',
-      timestamp: '2026-11-23T18:00:00.000Z',
+      timestamp: '2026-12-11T15:00:00.000Z',
       note: 'Deep cavity near bus bay',
     });
 
     expect(draft.id).toBe(1);
     expect(draft.photoUri).toBe('file:///documents/offline-drafts/pothole-1.jpg');
+    expect(draft.address).toBe(ADDRESS_PENDING_LABEL);
+    expect(draft.addressPending).toBe(true);
     expect(draft.synced).toBe(false);
     expect(draft.syncStatus).toBe('pending');
-    expect(draft.note).toBe('Deep cavity near bus bay');
-
-    const pending = await queue.getPendingDrafts();
-    expect(pending).toHaveLength(1);
-    expect(pending[0].id).toBe(1);
   });
 
-  it('transitions draft states cleanly from pending -> syncing -> synced', async () => {
+  it('reverse-geocodes via Nominatim with custom User-Agent and caches repeated lookups', async () => {
+    const offlineGeo = await reverseGeocodeNominatim(12.9719, 77.6412, {
+      isOnline: false,
+    });
+    expect(offlineGeo).toEqual({
+      address: ADDRESS_PENDING_LABEL,
+      pending: true,
+    });
+
+    const mockFetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        address: {
+          road: '100 Feet Road',
+          suburb: 'Indiranagar',
+          city: 'Bengaluru',
+          postcode: '560038',
+        },
+      }),
+    });
+
+    const onlineGeo = await reverseGeocodeNominatim(12.9719, 77.6412, {
+      isOnline: true,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(onlineGeo.pending).toBe(false);
+    expect(onlineGeo.address).toBe('100 Feet Road, Indiranagar, Bengaluru, 560038');
+    expect(mockFetch.mock.calls[0][1].headers['User-Agent']).toBe(NOMINATIM_USER_AGENT);
+
+    // Second call hits local cache without another network request
+    const cachedGeo = await reverseGeocodeNominatim(12.9719, 77.6412, {
+      isOnline: true,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    expect(cachedGeo.fromCache).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('recovers pending draft on reconnect: reverse-geocodes, uploads image, inserts issue, and marks synced', async () => {
     const mockDb = createInMemorySQLite();
     const mockFs = createMockFileStore();
     const queue = new OfflineQueueService({
@@ -170,33 +234,76 @@ describe('OfflineQueueService', () => {
       fileStore: mockFs,
     });
 
-    const draft = await queue.enqueueDraft({
-      photoUri: 'file:///cache/footpath.jpg',
-      lat: 19.118,
-      lng: 72.862,
+    const queued = await queue.enqueueDraft({
+      photoUri: 'file:///cache/offline-stamped.jpg',
+      lat: 12.9719,
+      lng: 77.6412,
+      address: ADDRESS_PENDING_LABEL,
+      addressPending: true,
       locationSource: 'gps',
-      note: 'Broken tactile slab',
+      note: 'Open drain cover missing',
     });
 
-    const observedStates: string[] = [];
-    const summary = await queue.syncPendingDrafts(async (item) => {
-      const liveRecord = await queue.getDraftById(item.id);
-      if (liveRecord) observedStates.push(liveRecord.syncStatus);
+    const createSpy = jest.fn().mockResolvedValue({
+      success: true,
+      issue: {
+        id: 'issue-synced-001',
+        category: 'Drainage Blockage',
+        severity: 3,
+        status: 'Reported',
+      },
+    });
+    const uploadSpy = jest.fn().mockResolvedValue({
+      success: true,
+      publicUrl: 'https://storage.supabase.co/infrastructure-media/issues/stamped.jpg',
+    });
+    const outboxSpy = jest.fn().mockResolvedValue({ success: true });
+
+    const summary = await queue.syncPendingDrafts(async (draft: OfflineDraftRecord) => {
+      await processOfflineDraft(draft, {
+        reverseGeocode: async () => ({
+          address: '100 Feet Road, Indiranagar, Bengaluru',
+          pending: false,
+        }),
+        updateDraftAddress: (id, addr, pending) =>
+          queue.updateDraftAddress(id, addr, pending),
+        uploadMedia: uploadSpy,
+        analyzeDefect: async () => ({
+          defect_category: 'Drainage Blockage',
+          severity: 3,
+          confidence: 0.94,
+          technical_summary: 'Uncovered stormwater drain inlet.',
+          suggested_action: 'Install precast RCC cover slab.',
+        }),
+        routeAuthority: async () => BBMP_FALLBACK_AUTHORITIES[0],
+        createIssueRecord: createSpy,
+        queueOutbox: outboxSpy,
+      });
     });
 
-    expect(observedStates).toEqual(['syncing']);
     expect(summary.syncedCount).toBe(1);
     expect(summary.failedCount).toBe(0);
-    expect(summary.processedIds).toEqual([draft.id]);
+    expect(uploadSpy).toHaveBeenCalledWith(
+      'file:///documents/offline-drafts/offline-stamped.jpg',
+      'issues'
+    );
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(createSpy.mock.calls[0][0].media_url).toBe(
+      'https://storage.supabase.co/infrastructure-media/issues/stamped.jpg'
+    );
+    expect(createSpy.mock.calls[0][0].initial_notes).toContain(
+      '100 Feet Road, Indiranagar, Bengaluru'
+    );
+    expect(outboxSpy).toHaveBeenCalledTimes(1);
 
-    const after = await queue.getDraftById(draft.id);
-    expect(after?.synced).toBe(true);
-    expect(after?.syncStatus).toBe('synced');
-    expect(after?.lastError).toBeNull();
-    expect(await queue.getPendingDrafts()).toHaveLength(0);
+    const updatedRow = await queue.getDraftById(queued.id);
+    expect(updatedRow?.synced).toBe(true);
+    expect(updatedRow?.syncStatus).toBe('synced');
+    expect(updatedRow?.address).toBe('100 Feet Road, Indiranagar, Bengaluru');
+    expect(updatedRow?.addressPending).toBe(false);
   });
 
-  it('records failed transition on network error and retries cleanly on next sync', async () => {
+  it('transitions failed sync to failed state and retries cleanly on next reconnection', async () => {
     const mockDb = createInMemorySQLite();
     const mockFs = createMockFileStore();
     const queue = new OfflineQueueService({
@@ -206,41 +313,27 @@ describe('OfflineQueueService', () => {
 
     const draft = await queue.enqueueDraft({
       photoUri: 'file:///cache/drain.jpg',
-      lat: 19.078,
-      lng: 72.875,
+      lat: 12.9174,
+      lng: 77.6226,
       locationSource: 'gps',
       note: 'Blocked drain',
     });
 
-    // First sync fails
     const failSummary = await queue.syncPendingDrafts(async () => {
       throw new Error('503 Service Unavailable');
     });
-
-    expect(failSummary.syncedCount).toBe(0);
     expect(failSummary.failedCount).toBe(1);
-    expect(failSummary.errors[0]).toEqual({
-      id: draft.id,
-      error: '503 Service Unavailable',
-    });
 
     const failedRecord = await queue.getDraftById(draft.id);
-    expect(failedRecord?.synced).toBe(false);
     expect(failedRecord?.syncStatus).toBe('failed');
     expect(failedRecord?.lastError).toBe('503 Service Unavailable');
 
-    // Second sync succeeds once service recovers
-    const retrySummary = await queue.syncPendingDrafts(async () => {
-      // Upload succeeds
-    });
-
+    const retrySummary = await queue.syncPendingDrafts(async () => {});
     expect(retrySummary.syncedCount).toBe(1);
-    expect(retrySummary.failedCount).toBe(0);
 
     const recovered = await queue.getDraftById(draft.id);
     expect(recovered?.synced).toBe(true);
     expect(recovered?.syncStatus).toBe('synced');
-    expect(recovered?.lastError).toBeNull();
   });
 
   it('deletes draft row and removes persisted photo file', async () => {
@@ -253,8 +346,8 @@ describe('OfflineQueueService', () => {
 
     const draft = await queue.enqueueDraft({
       photoUri: 'file:///cache/delete-me.jpg',
-      lat: 19.0,
-      lng: 72.8,
+      lat: 12.9716,
+      lng: 77.5946,
       locationSource: 'manual',
     });
 

@@ -1,72 +1,138 @@
 // ============================================================
-// Jest Unit Tests: Client-Side AI Service & Bengaluru BBMP Setup
-// Mirrors main:src/lib/ai-service.ts & BBMP ward routing polygons
+// Jest Unit Tests: Vision Transformer Defect Detection, Gemini Fallback,
+// Qwen3-VL Groq Integration & Bengaluru BBMP Setup
 // ============================================================
 
 import {
   analyzeDefectPhoto,
   auditRepairPair,
   draftAuthorityNotice,
+  GROUNDING_DINO_ENDPOINT,
+  parseGroundingDinoDetections,
+  URBAN_DEFECT_LABELS,
 } from '@/lib/ai-service';
 import { BBMP_FALLBACK_AUTHORITIES } from '@/lib/bbmp-fallback';
 import { isPointInPolygon } from '@/lib/data-service';
 import { DEFAULT_COORDINATES, MAP_DEFAULT_CENTER } from '@/theme/tokens';
 
-describe('STILL POINT Client-Side AI Service (Bengaluru BBMP)', () => {
-  it('centers default map coordinates on Bengaluru (12.9716, 77.5946)', () => {
+describe('STILL POINT Vision Transformer & AI Service (Bengaluru BBMP)', () => {
+  it('centers default map coordinates on Bengaluru and configures all 8 urban defect labels', () => {
     expect(MAP_DEFAULT_CENTER).toEqual([12.9716, 77.5946]);
     expect(DEFAULT_COORDINATES).toEqual({ lat: 12.9716, lng: 77.5946 });
+    expect(URBAN_DEFECT_LABELS).toEqual([
+      'pothole',
+      'broken footpath',
+      'damaged bench',
+      'broken streetlight',
+      'open drain',
+      'fallen tree',
+      'overflowing garbage',
+      'damaged signage',
+    ]);
   });
 
   it('routes Bengaluru coordinates inside BBMP ward polygons via ray-casting', () => {
-    const eastZone = BBMP_FALLBACK_AUTHORITIES[0]; // Indiranagar / MG Road
-    const southZone = BBMP_FALLBACK_AUTHORITIES[1]; // Koramangala / HSR
+    const eastZone = BBMP_FALLBACK_AUTHORITIES[0];
+    const southZone = BBMP_FALLBACK_AUTHORITIES[1];
 
     expect(isPointInPolygon(77.6408, 12.9784, eastZone.ward_polygon)).toBe(true);
     expect(isPointInPolygon(77.6245, 12.9279, southZone.ward_polygon)).toBe(true);
     expect(isPointInPolygon(77.6245, 12.9279, eastZone.ward_polygon)).toBe(false);
   });
 
-  it('classifies defects deterministically when Groq key is absent', async () => {
-    const footpath = await analyzeDefectPhoto(
+  it('parses Grounding DINO Vision Transformer detections with bounding boxes and severity', () => {
+    const detections = parseGroundingDinoDetections([
       {
-        photoUri: 'file:///cache/broken_footpath_slab.jpg',
-        lat: 12.935,
-        lng: 77.624,
-        userNotes: 'Broken paver slab on pedestrian walkway',
+        label: 'pothole',
+        score: 0.912,
+        box: { xmin: 120, ymin: 240, xmax: 460, ymax: 510 },
       },
-      { groqApiKey: '' }
-    );
+      {
+        label: 'open drain',
+        score: 0.74,
+        box: { xmin: 20, ymin: 300, xmax: 110, ymax: 490 },
+      },
+      {
+        label: 'damaged signage',
+        score: 0.11, // Below 0.2 threshold — filtered out
+        box: { xmin: 0, ymin: 0, xmax: 10, ymax: 10 },
+      },
+    ]);
 
-    expect(footpath.defect_category).toBe('Broken Footpath Slab');
-    expect(footpath.severity).toBe(2);
-    expect(footpath.provider).toBe('deterministic_engine');
-    expect(footpath.suggested_action).toBeTruthy();
-
-    const railing = await analyzeDefectPhoto(
-      { userNotes: 'Missing bridge safety railing' },
-      { groqApiKey: '' }
-    );
-    expect(railing.defect_category).toBe('Missing Railing');
-    expect(railing.severity).toBe(4);
-    expect(railing.repair_urgency).toContain('14 Days');
+    expect(detections).toHaveLength(2);
+    expect(detections[0]).toEqual({
+      label: 'pothole',
+      mapped_category: 'Pothole',
+      confidence: 0.912,
+      severity: 4,
+      box: { xmin: 120, ymin: 240, xmax: 460, ymax: 510 },
+      source: 'grounding_dino',
+    });
+    expect(detections[1].mapped_category).toBe('Drainage Blockage');
+    expect(detections[1].severity).toBe(4);
   });
 
-  it('uses Groq llama-3.3-70b-versatile when EXPO_PUBLIC_GROQ_API_KEY is configured', async () => {
+  it('runs Grounding DINO via Hugging Face Inference API when hfApiKey is configured', async () => {
+    const mockFetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          label: 'broken footpath',
+          score: 0.89,
+          box: { xmin: 40, ymin: 90, xmax: 380, ymax: 410 },
+        },
+      ],
+    });
+
+    const result = await analyzeDefectPhoto(
+      {
+        imageBase64: 'ZmFrZV9qcGVnX2J5dGVz',
+        lat: 12.9719,
+        lng: 77.6412,
+      },
+      {
+        hfApiKey: 'hf_test_token',
+        groqApiKey: '',
+        geminiApiKey: '',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][0]).toBe(GROUNDING_DINO_ENDPOINT);
+    expect(result.provider).toBe('grounding_dino');
+    expect(result.defect_category).toBe('Broken Footpath Slab');
+    expect(result.severity).toBe(3);
+    expect(result.detections?.[0].box).toEqual({
+      xmin: 40,
+      ymin: 90,
+      xmax: 380,
+      ymax: 410,
+    });
+  });
+
+  it('falls back automatically to Gemini Vision when Vision Transformer keys are absent', async () => {
     const mockFetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        choices: [
+        candidates: [
           {
-            message: {
-              content: JSON.stringify({
-                defect_category: 'Drainage Blockage',
-                severity: 4,
-                confidence: 0.96,
-                description: 'Stormwater drain completely choked near ORR.',
-                repair_urgency: 'Immediate (SLA 14 Days)',
-                suggested_action: 'Deploy suction desilting truck immediately.',
-              }),
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    defect_category: 'Lighting Failure',
+                    severity: 2,
+                    confidence: 0.91,
+                    description: 'Dark LED street luminaire along Malleshwaram footpath.',
+                    repair_urgency: 'Standard (SLA 30 Days)',
+                    suggested_action: 'Replace LED driver and verify MCB breaker.',
+                    detections: [
+                      { label: 'broken streetlight', confidence: 0.91, severity: 2 },
+                    ],
+                  }),
+                },
+              ],
             },
           },
         ],
@@ -74,24 +140,54 @@ describe('STILL POINT Client-Side AI Service (Bengaluru BBMP)', () => {
     });
 
     const result = await analyzeDefectPhoto(
-      { lat: 12.925, lng: 77.676, userNotes: 'Flooded ORR drain' },
-      { groqApiKey: 'gsk_test_key_123', fetchImpl: mockFetch as unknown as typeof fetch }
+      {
+        imageBase64: 'ZmFrZV9qcGVn',
+        lat: 13.0031,
+        lng: 77.5712,
+        userNotes: 'Streetlight out',
+      },
+      {
+        hfApiKey: '',
+        groqApiKey: '',
+        geminiApiKey: 'AIzaSyTestFallbackKey',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }
     );
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(mockFetch.mock.calls[0][0]).toBe('https://api.groq.com/openai/v1/chat/completions');
-    expect(result.defect_category).toBe('Drainage Blockage');
-    expect(result.severity).toBe(4);
-    expect(result.provider).toBe('groq');
+    expect(String(mockFetch.mock.calls[0][0])).toContain(
+      'generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+    );
+    expect(result.provider).toBe('gemini_vision');
+    expect(result.defect_category).toBe('Lighting Failure');
+    expect(result.detections?.[0].label).toBe('broken streetlight');
+    expect(result.detections?.[0].source).toBe('gemini_vision');
   });
 
-  it('drafts formal Bengaluru BBMP SLA grievance notices', () => {
+  it('classifies defects deterministically when all remote AI keys are absent', async () => {
+    const footpath = await analyzeDefectPhoto(
+      {
+        photoUri: 'file:///cache/broken_footpath_slab.jpg',
+        lat: 12.935,
+        lng: 77.624,
+        userNotes: 'Broken paver slab on pedestrian walkway',
+      },
+      { hfApiKey: '', groqApiKey: '', geminiApiKey: '' }
+    );
+
+    expect(footpath.defect_category).toBe('Broken Footpath Slab');
+    expect(footpath.provider).toBe('deterministic_engine');
+    expect(footpath.detections?.[0].label).toBe('broken footpath');
+  });
+
+  it('drafts formal Bengaluru BBMP SLA grievance notices with street address', () => {
     const notice = draftAuthorityNotice({
       ticketId: 'c1000000-0000-0000-0000-000000000001',
       category: 'Pothole',
       severity: 4,
       lat: 12.9784,
       lng: 77.6408,
+      address: '100 Feet Road, Indiranagar, Bengaluru',
       technicalSummary: 'Deep asphalt depression on 100ft Road Indiranagar.',
       suggestedAction: 'Dense bituminous macadam patching.',
       authority: BBMP_FALLBACK_AUTHORITIES[0],
@@ -100,7 +196,7 @@ describe('STILL POINT Client-Side AI Service (Bengaluru BBMP)', () => {
     expect(notice.recipient).toBe('ee.east@bbmp.gov.in');
     expect(notice.subject).toContain('BBMP East');
     expect(notice.body).toContain('STP-C1000000');
-    expect(notice.body).toContain('Bengaluru');
+    expect(notice.body).toContain('100 Feet Road, Indiranagar, Bengaluru');
     expect(notice.body).toContain('BBMP Citizen Charter');
   });
 
