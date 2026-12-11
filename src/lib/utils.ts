@@ -174,3 +174,28 @@ export async function fileToCompressedBase64(
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Fetches a local/same-origin image URL in the browser and converts it to compressed base64 Data URL
+ * so multimodal AI vision models can inspect bundled Bengaluru photos directly.
+ */
+export async function imageUrlToCompressedBase64(
+  url: string,
+  maxDim = 800,
+  quality = 0.82
+): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith('data:image/')) return url;
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) return null;
+    const file = new File([blob], 'sample.jpg', { type: blob.type || 'image/jpeg' });
+    return await fileToCompressedBase64(file, maxDim, quality);
+  } catch {
+    return null;
+  }
+}

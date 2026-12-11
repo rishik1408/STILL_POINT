@@ -1,7 +1,6 @@
 // ============================================================
 // STILL POINT Citizen 4-Tab Bottom Navigation Layout
 // Strictly Citizen-only tabs (Officials Portal remains web-only)
-// Mirrors src/app/user/layout.tsx Stone & Sage theme verbatim.
 // ============================================================
 
 import React from 'react';
@@ -26,14 +25,14 @@ import {
 } from '@/theme/tokens';
 
 function CitizenTopBar() {
-  const { profile, signOut } = useAuth();
+  const { signOut } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const handleSignOut = () => {
     Alert.alert(
-      'Sign Out of STILL POINT',
-      'Your saved offline drafts will remain intact on this device.',
+      'Sign out?',
+      'Offline drafts stay saved on this device.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -49,15 +48,10 @@ function CitizenTopBar() {
   };
 
   return (
-    <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 6 }]}>
+    <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 4 }]}>
       <View style={styles.brandRow}>
         <StillPointLogo size="sm" variant="portal" color={COLORS.bark} irisColor={COLORS.clay} />
-        <View>
-          <Text style={styles.brandTitle}>STILL POINT</Text>
-          <Text style={styles.brandSub}>
-            {profile?.full_name ? profile.full_name.toUpperCase() : 'CITIZEN PORTAL'}
-          </Text>
-        </View>
+        <Text style={styles.brandTitle}>STILL POINT</Text>
       </View>
 
       <Pressable
@@ -65,8 +59,7 @@ function CitizenTopBar() {
         style={({ pressed }) => [styles.signOutBtn, pressed && { opacity: 0.7 }]}
         accessibilityLabel="Sign Out"
       >
-        <LogOut size={15} color={COLORS.danger} />
-        <Text style={styles.signOutText}>Sign Out</Text>
+        <LogOut size={16} color={COLORS.moss} />
       </Pressable>
     </View>
   );
@@ -85,14 +78,14 @@ export default function CitizenTabsLayout() {
           backgroundColor: COLORS.stone,
           borderTopColor: COLORS.linen,
           borderTopWidth: 1,
-          height: 60 + Math.max(insets.bottom, 6),
+          height: 58 + Math.max(insets.bottom, 6),
           paddingTop: 6,
           paddingBottom: Math.max(insets.bottom, 8),
-          elevation: 8,
+          elevation: 4,
         },
         tabBarLabelStyle: {
           fontFamily: FONT_FAMILIES.sans,
-          fontSize: 10,
+          fontSize: 11,
           fontWeight: FONT_WEIGHTS.semibold,
           marginTop: 2,
         },
@@ -101,28 +94,28 @@ export default function CitizenTabsLayout() {
       <Tabs.Screen
         name="map"
         options={{
-          title: 'Sanctuary Map',
+          title: 'Map',
           tabBarIcon: ({ color, size }) => <MapIcon size={size - 2} color={color} />,
         }}
       />
       <Tabs.Screen
         name="report"
         options={{
-          title: 'Report Defect',
+          title: 'Report',
           tabBarIcon: ({ color, size }) => <PlusCircle size={size - 2} color={color} />,
         }}
       />
       <Tabs.Screen
         name="registry"
         options={{
-          title: 'Asset Registry',
+          title: 'Assets',
           tabBarIcon: ({ color, size }) => <FolderKanban size={size - 2} color={color} />,
         }}
       />
       <Tabs.Screen
         name="auditor"
         options={{
-          title: 'Auditor & SLA',
+          title: 'Audit',
           tabBarIcon: ({ color, size }) => <CheckCheck size={size - 2} color={color} />,
         }}
       />
@@ -148,33 +141,19 @@ const styles = StyleSheet.create({
   },
   brandTitle: {
     fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.md,
+    fontSize: FONT_SIZES.base,
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
-    letterSpacing: 2,
-  },
-  brandSub: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    color: COLORS.moss,
-    letterSpacing: 1.1,
-    marginTop: 1,
+    letterSpacing: 2.2,
   },
   signOutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADII.md,
-    backgroundColor: 'rgba(168, 72, 53, 0.08)',
+    width: 34,
+    height: 34,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: 'rgba(168, 72, 53, 0.2)',
-  },
-  signOutText: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
-    color: COLORS.dangerText,
+    borderColor: COLORS.linen,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

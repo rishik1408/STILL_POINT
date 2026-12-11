@@ -6,20 +6,20 @@ import { auditRepairPair } from '@/lib/ai-service';
 import { subscribeToIssuesRealtime, hydrateRealtimeIssueRow } from '@/lib/realtime-issues';
 import { Issue, AuditVerdict } from '@/types';
 import { Camera, CheckCircle2, Sparkles, ArrowLeft, Upload, ShieldCheck } from 'lucide-react';
-import { fileToCompressedBase64 } from '@/lib/utils';
+import { fileToCompressedBase64, imageUrlToCompressedBase64 } from '@/lib/utils';
 
 const SAMPLE_REPAIR_PHOTOS = [
   {
-    name: 'Bituminous Patch Compaction (Bellandur ORR)',
-    url: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=800&auto=format&fit=crop&q=80',
+    name: 'Restored Walkways & Transit Plaza (MG Road Metro)',
+    url: '/images/bengaluru/mg-road-metro-repaired.jpg',
   },
   {
-    name: 'Tender SURE Granite Paver Replacement (Indiranagar)',
-    url: 'https://images.unsplash.com/photo-1590674899484-d5640e854abe?w=800&auto=format&fit=crop&q=80',
+    name: 'Repaved Elevated Flyover Corridor (Jayanagar)',
+    url: '/images/bengaluru/jayanagar-metro-flyover.jpg',
   },
   {
-    name: 'BMTC Transit Shelter Canopy Replaced (Koramangala)',
-    url: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800&auto=format&fit=crop&q=80',
+    name: 'Cleared & Resurfaced Arterial Highway (Hosur Road)',
+    url: '/images/bengaluru/hosur-road-corridor.jpg',
   },
 ];
 
@@ -103,15 +103,25 @@ export function UpdateProgressPage() {
     try {
       const beforeUrl =
         issue.media?.find((m) => m.stage === 'before')?.file_url ||
-        'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800';
+        '/images/bengaluru/bengaluru-road-potholes.jpg';
+
+      const beforePayload =
+        (beforeUrl.startsWith('/') ? await imageUrlToCompressedBase64(beforeUrl) : null) ||
+        beforeUrl;
 
       let afterPayload = imageBase64 || photoPreview;
       if (!imageBase64 && photoFile) {
         afterPayload = await fileToCompressedBase64(photoFile);
         setImageBase64(afterPayload);
+      } else if (!imageBase64 && photoPreview.startsWith('/')) {
+        const b64 = await imageUrlToCompressedBase64(photoPreview);
+        if (b64) {
+          afterPayload = b64;
+          setImageBase64(b64);
+        }
       }
 
-      const res = await auditRepairPair(beforeUrl, afterPayload, issue.category);
+      const res = await auditRepairPair(beforePayload, afterPayload, issue.category);
       setAuditResult(res);
     } catch (err) {
       console.error('Audit failed:', err);
@@ -155,7 +165,7 @@ export function UpdateProgressPage() {
 
   const beforePhoto =
     issue.media?.find((m) => m.stage === 'before')?.file_url ||
-    'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800';
+    '/images/bengaluru/bengaluru-road-potholes.jpg';
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">

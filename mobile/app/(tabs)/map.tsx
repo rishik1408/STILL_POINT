@@ -1,7 +1,7 @@
 // ============================================================
-// STILL POINT Mobile — Tab 1: Interactive Sanctuary Map
-// Mirrors src/app/user/map/page.tsx & src/components/map/MapView.tsx
-// Full-viewport Leaflet WebView with postMessage -> native bottom sheet.
+// STILL POINT Mobile — Tab 1: Interactive Map
+// Full-viewport Leaflet WebView with collapsible minimalist filters
+// and postMessage -> native AssetDetailSheet.
 // ============================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -17,10 +17,10 @@ import {
 import { useRouter } from 'expo-router';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import {
-  PlusCircle,
+  Plus,
   RefreshCw,
-  RotateCcw,
   Search,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import { AssetDetailSheet } from '@/components/AssetDetailSheet';
 import {
@@ -37,26 +37,25 @@ import {
   FONT_FAMILIES,
   FONT_SIZES,
   FONT_WEIGHTS,
+  MAP_DEFAULT_CENTER,
   RADII,
-  SEVERITY_CONFIG,
   SPACING,
 } from '@/theme/tokens';
 import { Asset, Authority, Issue } from '@/types';
 
 const SEVERITY_PILLS = [
-  { key: 'all', label: 'All Sev' },
-  { key: '4', label: 'S4 Critical' },
-  { key: '3', label: 'S3 High' },
-  { key: '2', label: 'S2 Med' },
-  { key: '1', label: 'S1 Low' },
+  { key: 'all', label: 'All' },
+  { key: '4', label: 'S4' },
+  { key: '3', label: 'S3' },
+  { key: '2', label: 'S2' },
+  { key: '1', label: 'S1' },
 ];
 
 const ASSET_TYPE_PILLS = [
-  { key: 'all', label: 'All Assets' },
-  { key: 'road', label: '🛣️ Roads' },
-  { key: 'bus_stop', label: '🚏 Bus Stops' },
-  { key: 'footpath', label: '🚶 Footpaths' },
-  { key: 'overbridge', label: '🌉 Bridges' },
+  { key: 'road', label: 'Roads' },
+  { key: 'bus_stop', label: 'Stops' },
+  { key: 'footpath', label: 'Footpaths' },
+  { key: 'overbridge', label: 'Bridges' },
 ];
 
 export default function CitizenMapScreen() {
@@ -70,6 +69,7 @@ export default function CitizenMapScreen() {
   const [loading, setLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedAssetType, setSelectedAssetType] = useState('all');
   const [selectedSeverity, setSelectedSeverity] = useState('all');
 
@@ -77,7 +77,7 @@ export default function CitizenMapScreen() {
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [sheetVisible, setSheetVisible] = useState(false);
 
-  const mapHtml = useMemo(() => buildLeafletMapHtml(), []);
+  const mapHtml = useMemo(() => buildLeafletMapHtml(MAP_DEFAULT_CENTER, 11), []);
 
   const loadMapData = useCallback(async () => {
     try {
@@ -134,7 +134,6 @@ export default function CitizenMapScreen() {
     });
   }, [assets, selectedAssetType, searchQuery]);
 
-  // Push filtered GIS layers into Leaflet WebView whenever ready or filters change
   useEffect(() => {
     if (!mapReady || !webViewRef.current) return;
     const payload = serializeMapData(filteredAssets, filteredIssues, authorities);
@@ -194,19 +193,32 @@ export default function CitizenMapScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Compact Search & Filter Bar */}
+      {/* Sleek Single-Row Search & Action Bar */}
       <View style={styles.controlsPanel}>
         <View style={styles.searchRow}>
           <View style={styles.searchInputWrap}>
             <Search size={15} color={COLORS.moss} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Search corridors, wards, defects..."
+              placeholder="Search map..."
               placeholderTextColor={COLORS.sage}
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
           </View>
+
+          <Pressable
+            onPress={() => setFiltersOpen((prev) => !prev)}
+            style={[styles.iconAction, filtersOpen && styles.iconActionActive]}
+            accessibilityLabel="Toggle filters"
+          >
+            <SlidersHorizontal
+              size={16}
+              color={filtersOpen ? COLORS.stone : COLORS.bark}
+            />
+            {hasFilters ? <View style={styles.filterDot} /> : null}
+          </Pressable>
+
           <Pressable
             onPress={loadMapData}
             style={styles.iconAction}
@@ -214,79 +226,53 @@ export default function CitizenMapScreen() {
           >
             <RefreshCw size={16} color={COLORS.bark} />
           </Pressable>
-          {hasFilters ? (
-            <Pressable
-              onPress={resetFilters}
-              style={styles.iconAction}
-              accessibilityLabel="Reset filters"
-            >
-              <RotateCcw size={16} color={COLORS.clay} />
-            </Pressable>
-          ) : null}
         </View>
 
-        {/* Horizontal Filter Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.pillsRow}
-        >
-          {SEVERITY_PILLS.map((p) => {
-            const active = selectedSeverity === p.key;
-            return (
-              <Pressable
-                key={p.key}
-                onPress={() => setSelectedSeverity(p.key)}
-                style={[styles.pill, active && styles.pillActive]}
-              >
-                <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                  {p.label}
-                </Text>
+        {/* Expandable Minimal Filter Strip */}
+        {filtersOpen ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.pillsRow}
+          >
+            {SEVERITY_PILLS.map((p) => {
+              const active = selectedSeverity === p.key;
+              return (
+                <Pressable
+                  key={p.key}
+                  onPress={() => setSelectedSeverity(p.key)}
+                  style={[styles.pill, active && styles.pillActive]}
+                >
+                  <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                    {p.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            <View style={styles.pillDivider} />
+            {ASSET_TYPE_PILLS.map((p) => {
+              const active = selectedAssetType === p.key;
+              return (
+                <Pressable
+                  key={p.key}
+                  onPress={() =>
+                    setSelectedAssetType((prev) => (prev === p.key ? 'all' : p.key))
+                  }
+                  style={[styles.pill, active && styles.pillActive]}
+                >
+                  <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                    {p.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+            {hasFilters ? (
+              <Pressable onPress={resetFilters} style={styles.resetPill}>
+                <Text style={styles.resetPillText}>Reset</Text>
               </Pressable>
-            );
-          })}
-          <View style={styles.pillDivider} />
-          {ASSET_TYPE_PILLS.map((p) => {
-            const active = selectedAssetType === p.key;
-            return (
-              <Pressable
-                key={p.key}
-                onPress={() => setSelectedAssetType(p.key)}
-                style={[styles.pill, active && styles.pillActive]}
-              >
-                <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                  {p.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        {/* Live Counts & Legend */}
-        <View style={styles.statsStrip}>
-          <Text style={styles.statsText}>
-            <Text style={styles.statsStrong}>{filteredIssues.length}</Text> tickets ·{' '}
-            <Text style={styles.statsStrong}>{filteredAssets.length}</Text> assets
-          </Text>
-          <View style={styles.legendRow}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: SEVERITY_CONFIG[4].color }]} />
-              <Text style={styles.legendLabel}>S4</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: SEVERITY_CONFIG[3].color }]} />
-              <Text style={styles.legendLabel}>S3</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: SEVERITY_CONFIG[2].color }]} />
-              <Text style={styles.legendLabel}>S2</Text>
-            </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: COLORS.mapClosed }]} />
-              <Text style={styles.legendLabel}>Closed</Text>
-            </View>
-          </View>
-        </View>
+            ) : null}
+          </ScrollView>
+        ) : null}
       </View>
 
       {/* Full-Viewport Leaflet Map WebView */}
@@ -305,22 +291,20 @@ export default function CitizenMapScreen() {
           <View pointerEvents="none" style={styles.loadingOverlay}>
             <View style={styles.loadingBadge}>
               <ActivityIndicator size="small" color={COLORS.clay} />
-              <Text style={styles.loadingBadgeText}>SYNCING GIS LAYER...</Text>
+              <Text style={styles.loadingBadgeText}>Loading...</Text>
             </View>
           </View>
         ) : null}
 
-        {/* Floating Quick Report Button */}
         <Pressable
           onPress={() => router.push('/(tabs)/report')}
           style={({ pressed }) => [styles.fab, pressed && { opacity: 0.9 }]}
         >
-          <PlusCircle size={18} color={COLORS.clay} />
-          <Text style={styles.fabText}>Report Defect</Text>
+          <Plus size={18} color={COLORS.clay} />
+          <Text style={styles.fabText}>Report</Text>
         </Pressable>
       </View>
 
-      {/* Native Bottom Sheet on Pin Tap */}
       <AssetDetailSheet
         visible={sheetVisible}
         onClose={() => setSheetVisible(false)}
@@ -338,12 +322,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.stone,
   },
   controlsPanel: {
-    backgroundColor: COLORS.card,
+    backgroundColor: COLORS.stone,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.linen,
     paddingHorizontal: SPACING.md,
-    paddingTop: 10,
-    paddingBottom: 8,
+    paddingVertical: 10,
     gap: 8,
   },
   searchRow: {
@@ -356,7 +339,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.stone,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.linen,
     borderRadius: RADII.md,
@@ -374,23 +357,37 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: RADII.md,
-    backgroundColor: COLORS.stone,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.linen,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  iconActionActive: {
+    backgroundColor: COLORS.bark,
+    borderColor: COLORS.bark,
+  },
+  filterDot: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: COLORS.clay,
   },
   pillsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingVertical: 2,
+    paddingTop: 2,
   },
   pill: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5,
     borderRadius: RADII.full,
-    backgroundColor: COLORS.stone,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.linen,
   },
@@ -410,45 +407,21 @@ const styles = StyleSheet.create({
   },
   pillDivider: {
     width: 1,
-    height: 18,
+    height: 16,
     backgroundColor: COLORS.linen,
     marginHorizontal: 2,
   },
-  statsStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
+  resetPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.full,
+    backgroundColor: 'rgba(197, 138, 102, 0.16)',
   },
-  statsText: {
+  resetPillText: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
-    color: COLORS.moss,
-  },
-  statsStrong: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  legendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendLabel: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 10,
-    color: COLORS.bark,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.clayText,
   },
   mapContainer: {
     flex: 1,
@@ -472,14 +445,13 @@ const styles = StyleSheet.create({
     borderColor: COLORS.linen,
     borderRadius: RADII.full,
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 6,
   },
   loadingBadgeText: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 10,
-    fontWeight: FONT_WEIGHTS.bold,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
-    letterSpacing: 1,
   },
   fab: {
     position: 'absolute',
@@ -487,18 +459,18 @@ const styles = StyleSheet.create({
     bottom: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: COLORS.bark,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: RADII.full,
     borderWidth: 1,
     borderColor: COLORS.barkLight,
-    elevation: 5,
+    elevation: 4,
     shadowColor: COLORS.bark,
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.22,
+    shadowRadius: 5,
   },
   fabText: {
     fontFamily: FONT_FAMILIES.sans,

@@ -56,7 +56,7 @@ export function AssetDetailSlideOver({
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {/* Photos */}
-          {issue?.media && issue.media.length > 0 && (
+          {issue?.media && issue.media.length > 0 ? (
             <div className="space-y-2">
               <h4 className="text-[10px] font-mono uppercase font-bold text-[#5E6F63] tracking-wider">
                 Field Evidence Photography
@@ -72,7 +72,16 @@ export function AssetDetailSlideOver({
                 ))}
               </div>
             </div>
-          )}
+          ) : currentAsset?.photo_url ? (
+            <div className="space-y-2">
+              <h4 className="text-[10px] font-mono uppercase font-bold text-[#5E6F63] tracking-wider">
+                Infrastructure Site Reference
+              </h4>
+              <div className="relative aspect-video rounded-xl overflow-hidden bg-[#E4E0D6] border border-[#E4E0D6]">
+                <img src={currentAsset.photo_url} alt={currentAsset.name} className="w-full h-full object-cover" />
+              </div>
+            </div>
+          ) : null}
 
           {/* Main Title & Severity */}
           <div>

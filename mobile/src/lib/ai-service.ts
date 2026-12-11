@@ -72,6 +72,7 @@ export interface AuthorityNoticeDraftInput {
   technicalSummary?: string;
   suggestedAction?: string;
   userNote?: string;
+  detectedLabels?: string[];
   slaDueAt?: string | null;
   authority?: Authority | null;
   asset?: Asset | null;
@@ -83,6 +84,58 @@ export interface AnalyzeOptions {
   geminiApiKey?: string;
   fetchImpl?: typeof fetch;
   readImageBase64?: (uri: string) => Promise<string | null>;
+}
+
+const BASE64_CHARS =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let output = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i];
+    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const triplet = (a << 16) | (b << 8) | c;
+    output += BASE64_CHARS[(triplet >> 18) & 0x3f];
+    output += BASE64_CHARS[(triplet >> 12) & 0x3f];
+    output += i + 1 < bytes.length ? BASE64_CHARS[(triplet >> 6) & 0x3f] : '=';
+    output += i + 2 < bytes.length ? BASE64_CHARS[triplet & 0x3f] : '=';
+  }
+  return output;
+}
+
+export function parseModelJson(raw: string): Record<string, unknown> | null {
+  try {
+    const stripped = String(raw || '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    return JSON.parse(stripped) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+export function getDefaultSuggestedAction(category: DefectCategory): string {
+  switch (category) {
+    case 'Pothole':
+      return 'Excavate loose perimeter, apply cationic bituminous emulsion tack coat, backfill with dense bituminous macadam (DBM) and compact flush.';
+    case 'Broken Footpath Slab':
+      return 'Remove fractured pavers, re-grade sub-sand bedding layer, and install M-30 interlocking concrete or granite slabs.';
+    case 'Damaged Bus Shelter':
+      return 'Re-weld or replace damaged public seating/canopy fixture and secure anchor bolts.';
+    case 'Missing Railing':
+      return 'Erect immediate safety barricade and fabricate/anchor replacement galvanized safety railing stanchions.';
+    case 'Lighting Failure':
+      return 'Inspect MCB supply feed, replace failed LED driver module, and realign luminaire bracket.';
+    case 'Drainage Blockage':
+      return 'Deploy BBMP desilting and solid-waste clearance crew to restore stormwater flow and refit catch-basin grates.';
+    default:
+      return 'Dispatch BBMP ward maintenance crew for structural inspection and remediation.';
+  }
 }
 
 function isValidCategory(value: unknown): value is DefectCategory {
@@ -214,11 +267,30 @@ export function parseGroundingDinoDetections(raw: unknown): DefectDetection[] {
 }
 
 async function defaultReadImageBase64(uri: string): Promise<string | null> {
-  if (!uri || !uri.startsWith('file://')) return null;
+  if (!uri) return null;
+  const normalizedUri = uri.startsWith('/') ? `file://${uri}` : uri;
+
+  if (normalizedUri.startsWith('data:image/')) {
+    return normalizedUri.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+  }
+
   try {
-    const file = new File(uri);
-    if (!file.exists) return null;
-    return await file.base64();
+    if (normalizedUri.startsWith('file://')) {
+      const file = new File(normalizedUri);
+      if (file.exists) {
+        return await file.base64();
+      }
+    }
+  } catch {
+    // Fall through to fetch-based reader
+  }
+
+  try {
+    const res = await fetch(normalizedUri);
+    if (!res.ok) return null;
+    const buffer = await res.arrayBuffer();
+    if (!buffer || buffer.byteLength === 0) return null;
+    return arrayBufferToBase64(buffer);
   } catch {
     return null;
   }
@@ -289,16 +361,17 @@ export async function callGeminiVisionFallback(
 
   const parts: Array<Record<string, unknown>> = [
     {
-      text: `You are the STILL POINT civil engineering Vision inspector for Bengaluru (BBMP). Inspect this civic defect at Lat ${input.lat}, Lng ${input.lng}. User notes: "${input.userNotes || 'None'}".
+      text: `You are the STILL POINT civil engineering Vision inspector for Bengaluru (BBMP). Carefully inspect the attached photo and read the citizen's note at Lat ${input.lat}, Lng ${input.lng}. Citizen note: "${input.userNotes || 'None'}".
+Base your classification, severity, and technical summary strictly on the defect actually visible in the photo and described in the citizen's note—do not guess an unrelated defect.
 Detect any defects matching these open-vocabulary labels: ${URBAN_DEFECT_LABELS.join(', ')}.
 Return ONLY valid JSON:
 {
   "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
   "severity": 1 | 2 | 3 | 4,
   "confidence": number between 0.5 and 0.99,
-  "description": "Concise civil engineering technical summary",
+  "description": "Concise civil engineering technical summary matching the visible defect",
   "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair action",
+  "suggested_action": "Prescribed civil repair action for this specific defect",
   "detections": [
     { "label": "pothole", "confidence": 0.92, "severity": 4 }
   ]
@@ -338,7 +411,8 @@ Return ONLY valid JSON:
     const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!text) return null;
 
-    const parsed = JSON.parse(text) as Record<string, unknown>;
+    const parsed = parseModelJson(text);
+    if (!parsed) return null;
     const summary =
       typeof parsed.description === 'string' && parsed.description.trim()
         ? parsed.description.trim()
@@ -482,9 +556,9 @@ export async function analyzeDefectPhoto(
       const userContent: Array<Record<string, unknown>> = [
         {
           type: 'text',
-          text: `Civic report submitted in Bengaluru at GPS Coordinates: ${resolvedLat}, ${resolvedLng} (BBMP Municipal Jurisdiction). User notes: "${
+          text: `Civic report submitted in Bengaluru at GPS Coordinates: ${resolvedLat}, ${resolvedLng} (BBMP Municipal Jurisdiction). Citizen notes: "${
             userNotes || fileName || 'Infrastructure damage inspection'
-          }". Detect urban defects from: ${URBAN_DEFECT_LABELS.join(', ')}.`,
+          }". Carefully inspect the attached photo and incorporate the citizen notes. Classify strictly according to the actual visible defect from: ${URBAN_DEFECT_LABELS.join(', ')}.`,
         },
       ];
 
@@ -510,14 +584,14 @@ export async function analyzeDefectPhoto(
           messages: [
             {
               role: 'system',
-              content: `You are an expert civil engineering Vision Transformer inspector for STILL POINT (Bengaluru BBMP). Respond ONLY with valid JSON:
+              content: `You are an expert civil engineering Vision Transformer inspector for STILL POINT (Bengaluru BBMP). Base your output strictly on the attached photo and the citizen's text note—do not substitute unrelated defects. Respond ONLY with valid JSON:
 {
   "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
   "severity": 1 | 2 | 3 | 4,
   "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary",
+  "description": "Technical engineering summary matching the actual photo and note",
   "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology",
+  "suggested_action": "Prescribed civil repair methodology matching the detected defect",
   "detections": [{ "label": "pothole", "confidence": 0.94, "severity": 4 }]
 }`,
             },
@@ -534,8 +608,8 @@ export async function analyzeDefectPhoto(
       if (response.ok) {
         const json = await response.json();
         const content = json.choices?.[0]?.message?.content;
-        if (content) {
-          const parsed = JSON.parse(content) as Record<string, unknown>;
+        const parsed = content ? parseModelJson(content) : null;
+        if (parsed) {
           const summary =
             typeof parsed.description === 'string' && parsed.description.trim()
               ? parsed.description.trim()
@@ -792,8 +866,8 @@ export async function auditRepairPair(
       if (response.ok) {
         const json = await response.json();
         const content = json.choices?.[0]?.message?.content;
-        if (content) {
-          const parsed = JSON.parse(content) as Record<string, unknown>;
+        const parsed = content ? parseModelJson(content) : null;
+        if (parsed) {
           const verdict: AuditVerdict = isValidVerdict(parsed.verdict)
             ? parsed.verdict
             : 'Resolved';
@@ -841,6 +915,8 @@ export async function auditRepairPair(
 
 /**
  * Authority Notice Drafting (Formal Bengaluru BBMP Municipal SLA Notice)
+ * Dynamically reflects the inspected defect image labels, verified category/severity,
+ * AI/human technical summary, citizen notes, and routed Bengaluru municipal zone.
  */
 export function draftAuthorityNotice(
   input: AuthorityNoticeDraftInput
@@ -850,9 +926,12 @@ export function draftAuthorityNotice(
   const recipient = input.authority?.email || DEFAULT_BBMP_AUTHORITY.email;
   const department =
     input.authority?.department_name || 'Bruhat Bengaluru Mahanagara Palike (BBMP)';
-  const assetName = input.asset?.name || 'Bengaluru Municipal Arterial Corridor';
   const category = input.category || 'Pothole';
   const severity = input.severity || 3;
+  const assetName =
+    input.asset?.name ||
+    input.address?.trim() ||
+    'Bengaluru Municipal Infrastructure Site';
   const shortRef = input.ticketId.slice(0, 8);
   const slaDate = input.slaDueAt
     ? new Date(input.slaDueAt).toLocaleDateString('en-IN', {
@@ -864,6 +943,18 @@ export function draftAuthorityNotice(
 
   const latStr = (input.lat ?? DEFAULT_COORDINATES.lat).toFixed(5);
   const lngStr = (input.lng ?? DEFAULT_COORDINATES.lng).toFixed(5);
+  const trimmedSummary = input.technicalSummary?.trim();
+  const trimmedNote = input.userNote?.trim();
+  const resolvedSummary =
+    trimmedSummary ||
+    trimmedNote ||
+    `${category} hazard observed at site requiring municipal remediation.`;
+  const resolvedRemedy =
+    input.suggestedAction?.trim() || getDefaultSuggestedAction(category);
+  const detectionLine =
+    input.detectedLabels && input.detectedLabels.length > 0
+      ? `\n   - Detected Visual Cue(s): ${input.detectedLabels.join(', ')}`
+      : '';
 
   const subject = `[STILL POINT GRIEVANCE #${shortRef}] URGENT: ${category} (Severity ${severity}) — ${wardName}`;
 
@@ -872,15 +963,15 @@ ${contact}
 ${department}
 ${wardName}
 
-SUBJECT: NOTICE OF CIVIC INFRASTRUCTURE DEFECT REQUIRING REMEDIATION
+SUBJECT: NOTICE OF ${category.toUpperCase()} DEFECT REQUIRING REMEDIATION
 TRACKING ID: STP-${shortRef.toUpperCase()}
 
 Dear Sir/Madam,
 
-This formal communication serves as an authenticated notice regarding an identified infrastructure defect captured via the STILL POINT platform with verified spatial EXIF / GPS telemetry:
+This formal communication serves as an authenticated notice regarding an identified ${category} defect captured via the STILL POINT platform with verified spatial EXIF / GPS telemetry:
 
 1. ASSET DETAILS:
-   - Asset Name: ${assetName}
+   - Asset / Site: ${assetName}
    - Defect Category: ${category}
    - Severity Level: ${severity} / 4 (${severity >= 3 ? 'HIGH PRIORITY' : 'STANDARD PRIORITY'})
    - Location: Lat ${latStr}, Lng ${lngStr} (Bengaluru)${
@@ -888,9 +979,9 @@ This formal communication serves as an authenticated notice regarding an identif
    }
 
 2. TECHNICAL ASSESSMENT:
-   - Summary: ${input.technicalSummary || 'Structural surface defect impacting public safety.'}
-   - Prescribed Remedy: ${input.suggestedAction || 'Deploy rapid restoration maintenance team.'}${
-     input.userNote?.trim() ? `\n   - Citizen Observation: "${input.userNote.trim()}"` : ''
+   - Summary: ${resolvedSummary}${detectionLine}
+   - Prescribed Remedy: ${resolvedRemedy}${
+     trimmedNote ? `\n   - Citizen Observation: "${trimmedNote}"` : ''
    }
 
 3. STATUTORY SLA MANDATE:

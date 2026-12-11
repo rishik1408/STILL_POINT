@@ -49,6 +49,7 @@ export interface Asset {
   condition_score: number;
   status: string;
   created_at: string;
+  photo_url?: string;
   // Joined fields
   authority?: Authority;
   lat?: number;

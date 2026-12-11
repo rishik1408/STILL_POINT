@@ -5,6 +5,8 @@ import {
   isPointInZonePolygon,
   resolveBBMPZone,
 } from '@/lib/bbmp-zones';
+import { MOCK_ASSETS, MOCK_ISSUES } from '@/lib/mock-data';
+import { draftAuthorityNotice } from '@/lib/ai-service';
 
 describe('Bengaluru 8-Zone BBMP Spatial Mapping & Point-in-Polygon Routing', () => {
   it('defines all 8 official BBMP zones with closed, non-overlapping GeoJSON polygons', () => {
@@ -79,4 +81,72 @@ describe('Bengaluru 8-Zone BBMP Spatial Mapping & Point-in-Polygon Routing', () 
       expect(isPointInZonePolygon(lng, lat, matched.ward_polygon)).toBe(true);
     }
   );
+
+  it('populates 16 Bengaluru places (2 per BBMP zone) with verified local images and zero stock URLs', () => {
+    expect(MOCK_ASSETS).toHaveLength(16);
+
+    const perZoneCounts: Record<string, number> = {};
+    for (const asset of MOCK_ASSETS) {
+      expect(asset.photo_url).toMatch(/^\/images\/bengaluru\/.+\.jpg$/);
+      expect(asset.lat).toBeDefined();
+      expect(asset.lng).toBeDefined();
+
+      const matched = resolveBBMPZone(asset.lat!, asset.lng!, BBMP_8_AUTHORITIES);
+      expect(matched.id).toBe(asset.authority_id);
+      expect(isPointInZonePolygon(asset.lng!, asset.lat!, matched.ward_polygon)).toBe(true);
+
+      perZoneCounts[matched.id] = (perZoneCounts[matched.id] || 0) + 1;
+    }
+
+    expect(Object.keys(perZoneCounts)).toHaveLength(8);
+    for (const count of Object.values(perZoneCounts)) {
+      expect(count).toBe(2);
+    }
+
+    for (const issue of MOCK_ISSUES) {
+      for (const m of issue.media || []) {
+        expect(m.file_url).not.toContain('unsplash.com');
+        expect(m.file_url).toMatch(/^\/images\/bengaluru\/.+\.jpg$/);
+      }
+    }
+  });
+
+  it('dynamically generates authority notices reflecting category, summary, and citizen notes', () => {
+    const notice = draftAuthorityNotice(
+      {
+        id: 'test-notice-001',
+        asset_id: MOCK_ASSETS[0].id,
+        reported_by: null,
+        authority_id: MOCK_ASSETS[0].authority_id,
+        category: 'Damaged Bus Shelter',
+        severity: 4,
+        status: 'Reported',
+        ai_raw_json: {
+          defect_category: 'Damaged Bus Shelter',
+          severity: 4,
+          confidence: 0.94,
+          technical_summary: 'Roof beam bent over main commuter waiting bench.',
+          suggested_action: 'Replace polycarbonate canopy sheet.',
+          detections: [{ label: 'damaged bench', mapped_category: 'Damaged Bus Shelter', confidence: 0.94, severity: 4, source: 'qwen3_vl' }],
+        },
+        human_final_json: null,
+        sla_due_at: null,
+        escalation_count: 0,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        lat: 12.9857,
+        lng: 77.6057,
+      },
+      BBMP_8_AUTHORITIES[0],
+      MOCK_ASSETS[0],
+      { userNote: 'Water leaking onto commuters near Bay 2.' }
+    );
+
+    expect(notice.subject).toContain('Damaged Bus Shelter');
+    expect(notice.subject).not.toContain('Broken Footpath Slab');
+    expect(notice.body).toContain('Roof beam bent over main commuter waiting bench.');
+    expect(notice.body).toContain('Water leaking onto commuters near Bay 2.');
+    expect(notice.body).toContain('Shivajinagar BMTC Bus Station');
+    expect(notice.body).toContain('damaged bench');
+  });
 });

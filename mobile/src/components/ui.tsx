@@ -7,7 +7,6 @@ import React, { ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleProp,
   StyleSheet,
   Text,
@@ -171,7 +170,13 @@ export function Badge({ label, variant = 'default', icon, style }: BadgeProps) {
 
 // ==================== SeverityBadge ====================
 
-export function SeverityBadge({ severity }: { severity: number }) {
+export function SeverityBadge({
+  severity,
+  compact = false,
+}: {
+  severity: number;
+  compact?: boolean;
+}) {
   const cfg =
     SEVERITY_CONFIG[(severity as 1 | 2 | 3 | 4)] || SEVERITY_CONFIG[1];
   return (
@@ -183,7 +188,7 @@ export function SeverityBadge({ severity }: { severity: number }) {
     >
       <View style={[styles.severityDot, { backgroundColor: cfg.color }]} />
       <Text style={[styles.badgeText, { color: cfg.textColor }]}>
-        {cfg.label} (S{severity})
+        {compact ? `S${severity}` : `${cfg.label} · S${severity}`}
       </Text>
     </View>
   );
@@ -215,36 +220,52 @@ export function StepIndicator({
   currentStep: number;
 }) {
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.stepRow}
-    >
+    <View style={styles.stepRow}>
       {steps.map((step, index) => {
         const done = index < currentStep;
         const active = index === currentStep;
+        const isLast = index === steps.length - 1;
         return (
-          <View key={step} style={styles.stepItem}>
-            <View
-              style={[
-                styles.stepCircle,
-                done
-                  ? styles.stepCircleDone
-                  : active
-                    ? styles.stepCircleActive
-                    : styles.stepCirclePending,
-              ]}
-            >
-              <Text
+          <View key={step} style={styles.stepSlot}>
+            <View style={styles.stepTrackRow}>
+              <View
                 style={[
-                  styles.stepCircleText,
-                  done || active ? styles.stepCircleTextLight : styles.stepCircleTextDark,
+                  styles.stepTrackHalf,
+                  index === 0
+                    ? styles.stepTrackHidden
+                    : { backgroundColor: index <= currentStep ? COLORS.moss : COLORS.linen },
+                ]}
+              />
+              <View
+                style={[
+                  styles.stepCircle,
+                  done
+                    ? styles.stepCircleDone
+                    : active
+                      ? styles.stepCircleActive
+                      : styles.stepCirclePending,
                 ]}
               >
-                {done ? '✓' : String(index + 1)}
-              </Text>
+                <Text
+                  style={[
+                    styles.stepCircleText,
+                    done || active ? styles.stepCircleTextLight : styles.stepCircleTextDark,
+                  ]}
+                >
+                  {done ? '✓' : String(index + 1)}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.stepTrackHalf,
+                  isLast
+                    ? styles.stepTrackHidden
+                    : { backgroundColor: done ? COLORS.moss : COLORS.linen },
+                ]}
+              />
             </View>
             <Text
+              numberOfLines={1}
               style={[
                 styles.stepLabel,
                 index <= currentStep ? styles.stepLabelActive : styles.stepLabelMuted,
@@ -252,24 +273,16 @@ export function StepIndicator({
             >
               {step}
             </Text>
-            {index < steps.length - 1 ? (
-              <View
-                style={[
-                  styles.stepLine,
-                  { backgroundColor: done ? COLORS.moss : COLORS.linen },
-                ]}
-              />
-            ) : null}
           </View>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
 // ==================== LoadingState ====================
 
-export function LoadingState({ message = 'Synchronizing...' }: { message?: string }) {
+export function LoadingState({ message = 'Loading...' }: { message?: string }) {
   return (
     <View style={styles.centerState}>
       <ActivityIndicator size="large" color={COLORS.clay} />
@@ -288,14 +301,14 @@ export function EmptyState({
 }: {
   icon: ReactNode;
   title: string;
-  description: string;
+  description?: string;
   action?: ReactNode;
 }) {
   return (
     <Card style={styles.emptyCard}>
       <View style={styles.emptyIconBox}>{icon}</View>
       <Text style={styles.emptyTitle}>{title}</Text>
-      <Text style={styles.emptyDesc}>{description}</Text>
+      {description ? <Text style={styles.emptyDesc}>{description}</Text> : null}
       {action ? <View style={styles.emptyAction}>{action}</View> : null}
     </Card>
   );
@@ -310,7 +323,7 @@ export function SectionHeader({
   subtitle,
   rightAction,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   tag?: string;
   title: string;
   subtitle?: string;
@@ -319,15 +332,13 @@ export function SectionHeader({
   return (
     <View style={styles.headerRow}>
       <View style={styles.headerTextCol}>
-        <View style={styles.eyebrowRow}>
-          <Text style={styles.eyebrow}>{eyebrow}</Text>
-          {tag ? (
-            <>
-              <View style={styles.eyebrowDot} />
-              <Text style={styles.eyebrowTag}>{tag}</Text>
-            </>
-          ) : null}
-        </View>
+        {eyebrow || tag ? (
+          <View style={styles.eyebrowRow}>
+            {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
+            {eyebrow && tag ? <View style={styles.eyebrowDot} /> : null}
+            {tag ? <Text style={styles.eyebrowTag}>{tag}</Text> : null}
+          </View>
+        ) : null}
         <Text style={styles.headerTitle}>{title}</Text>
         {subtitle ? <Text style={styles.headerSubtitle}>{subtitle}</Text> : null}
       </View>
@@ -377,19 +388,31 @@ const styles = StyleSheet.create({
   },
   stepRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    width: '100%',
     paddingVertical: 4,
-    gap: 6,
   },
-  stepItem: {
+  stepSlot: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 5,
+  },
+  stepTrackRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    width: '100%',
+  },
+  stepTrackHalf: {
+    flex: 1,
+    height: 2,
+  },
+  stepTrackHidden: {
+    backgroundColor: 'transparent',
   },
   stepCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -398,7 +421,7 @@ const styles = StyleSheet.create({
   },
   stepCircleActive: {
     backgroundColor: COLORS.bark,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: COLORS.clay,
   },
   stepCirclePending: {
@@ -406,7 +429,7 @@ const styles = StyleSheet.create({
   },
   stepCircleText: {
     fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xs,
+    fontSize: 10,
     fontWeight: FONT_WEIGHTS.bold,
   },
   stepCircleTextLight: {
@@ -419,47 +442,43 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.medium,
+    textAlign: 'center',
   },
   stepLabelActive: {
     color: COLORS.bark,
+    fontWeight: FONT_WEIGHTS.semibold,
   },
   stepLabelMuted: {
     color: COLORS.sage,
   },
-  stepLine: {
-    width: 16,
-    height: 2,
-    borderRadius: 1,
-  },
   centerState: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 48,
-    gap: 12,
+    paddingVertical: 44,
+    gap: 10,
   },
   loadingText: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
     color: COLORS.moss,
-    textTransform: 'uppercase',
-    letterSpacing: 1.5,
   },
   emptyCard: {
     alignItems: 'center',
-    paddingVertical: 32,
+    paddingVertical: 28,
     paddingHorizontal: 20,
-    gap: 10,
+    gap: 8,
+    backgroundColor: COLORS.white,
   },
   emptyIconBox: {
-    width: 56,
-    height: 56,
-    borderRadius: RADII.lg,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.md,
     backgroundColor: COLORS.stone,
     borderWidth: 1,
     borderColor: COLORS.linen,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   emptyTitle: {
     fontFamily: FONT_FAMILIES.serif,

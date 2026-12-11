@@ -75,9 +75,29 @@ function isValidVerdict(value: unknown): value is AuditVerdict {
   );
 }
 
+export function getDefaultSuggestedAction(category: DefectCategory): string {
+  switch (category) {
+    case 'Pothole':
+      return 'Excavate loose perimeter, apply cationic bituminous emulsion tack coat, backfill with dense bituminous macadam (DBM) and mechanical roller compaction.';
+    case 'Broken Footpath Slab':
+      return 'Remove fractured pavers, re-grade sub-sand bedding layer, and install M-30 interlocking concrete or granite slabs.';
+    case 'Damaged Bus Shelter':
+      return 'Replace damaged polycarbonate roof panel or seating fixture and re-weld reinforced galvanized bracket support.';
+    case 'Missing Railing':
+      return 'Erect immediate safety barricade and fabricate/anchor replacement galvanized safety railing stanchions.';
+    case 'Lighting Failure':
+      return 'Inspect miniature circuit breaker (MCB) feed, replace failed LED driver module, and realign luminaire bracket.';
+    case 'Drainage Blockage':
+      return 'Deploy BBMP suction desilting truck to clear catch-pit debris obstruction and restore stormwater flow.';
+    default:
+      return 'Dispatch BBMP ward maintenance crew for structural inspection and remediation.';
+  }
+}
+
 function parseModelJson(raw: string): Record<string, unknown> | null {
   try {
     const cleaned = raw
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
       .trim()
       .replace(/^```(?:json)?\s*/i, '')
       .replace(/\s*```$/i, '')
@@ -88,17 +108,7 @@ function parseModelJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-/**
- * Optimizes external image URLs (e.g. Unsplash) for vision models to prevent TPM spikes.
- */
 function optimizeImageUrl(url?: string): string | undefined {
-  if (!url) return undefined;
-  if (url.includes('images.unsplash.com')) {
-    if (url.includes('w=')) {
-      return url.replace(/w=\d+/, 'w=600');
-    }
-    return `${url}&w=600`;
-  }
   return url;
 }
 
@@ -199,18 +209,19 @@ export async function callGeminiVisionFallback(
 
   const parts: Array<Record<string, unknown>> = [
     {
-      text: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP jurisdiction). Analyze the reported civic defect at GPS Lat ${input.lat}, Lng ${input.lng}. User notes: "${input.userNotes || 'Municipal defect inspection'}".${
+      text: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP jurisdiction). Carefully inspect the attached photo and citizen note at GPS Lat ${input.lat}, Lng ${input.lng}. Citizen note: "${input.userNotes || 'Municipal defect inspection'}".${
         !inline && input.imageUrl ? ` Reference image URL: ${input.imageUrl}.` : ''
       }
+Base your classification, severity, and technical description strictly on the visible defect in the photo and the citizen note—do not default to an unrelated defect.
 Detect defects from open-vocabulary urban labels: ${URBAN_DEFECT_LABELS.join(', ')}.
 Respond ONLY with a valid JSON object matching this exact schema:
 {
   "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
   "severity": 1 | 2 | 3 | 4,
   "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary of defect, dimensions, surface degradation, and public hazard",
+  "description": "Technical engineering summary matching the actual visible defect and user note",
   "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology",
+  "suggested_action": "Prescribed civil repair methodology matching the detected defect",
   "detections": [{ "label": "pothole", "confidence": 0.92, "severity": 4 }]
 }`,
     },
@@ -351,9 +362,9 @@ export async function analyzeDefectPhoto(
       const userContent: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
         {
           type: 'text',
-          text: `Civic defect report submitted in Bengaluru at GPS Coordinates: Lat ${resolvedLat}, Lng ${resolvedLng} (BBMP Municipal Jurisdiction). User notes: "${
+          text: `Civic defect report submitted in Bengaluru at GPS Coordinates: Lat ${resolvedLat}, Lng ${resolvedLng} (BBMP Municipal Jurisdiction). Citizen notes: "${
             userNotes || (imageFile ? imageFile.name : 'Municipal defect inspection')
-          }". Detect urban defects from: ${URBAN_DEFECT_LABELS.join(', ')}. Inspect the photo visually and provide a detailed civil engineering diagnostic report.`,
+          }". Inspect the attached photo and incorporate the citizen notes. Detect urban defects strictly matching what is visible and reported from: ${URBAN_DEFECT_LABELS.join(', ')}.`,
         },
       ];
 
@@ -376,14 +387,14 @@ export async function analyzeDefectPhoto(
           messages: [
             {
               role: 'system',
-              content: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP jurisdiction). Analyze the reported civic defect and respond ONLY with a valid JSON object matching this schema:
+              content: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP jurisdiction). Base your assessment strictly on the attached photo and citizen notes. Never substitute unrelated defects. Respond ONLY with a valid JSON object matching this schema:
 {
   "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
   "severity": 1 | 2 | 3 | 4,
   "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary of defect, dimensions, surface degradation, and public hazard",
+  "description": "Technical engineering summary matching the visible defect and citizen note",
   "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology (e.g., Cold-mix asphalt patching, Precast concrete slab replacement)",
+  "suggested_action": "Prescribed civil repair methodology matching the detected defect",
   "detections": [{ "label": "pothole", "confidence": 0.94, "severity": 4 }]
 }`,
             },
@@ -837,25 +848,55 @@ export async function auditRepairPair(
 
 /**
  * Authority Notice Drafting (Formal Municipal SLA Notice)
+ * Dynamically reflects the inspected image findings, category, severity, summary, and citizen notes.
  */
 export function draftAuthorityNotice(
   issue: Issue,
   authority?: Authority | null,
-  asset?: Asset | null
+  asset?: Asset | null,
+  extras?: { userNote?: string; address?: string }
 ): { subject: string; body: string; recipient: string } {
-  const wardName = authority?.ward_name || 'BBMP East Zone (Indiranagar / MG Road / Halasuru)';
+  const wardName = authority?.ward_name || 'BBMP East Zone (Indiranagar / MG Road / Halasuru / Shivajinagar)';
   const contact = authority?.contact_name || 'Er. K. Ramesh (Executive Engineer - East)';
   const recipient = authority?.email || 'ee.east@bbmp.gov.in';
-  const assetName = asset?.name || 'Bengaluru Municipal Arterial Corridor';
-  const category = issue.category || 'Road Defect';
+  const category = issue.category || 'Pothole';
   const severity = issue.severity || 3;
+  const assetName =
+    asset?.name ||
+    extras?.address?.trim() ||
+    'Bengaluru Municipal Infrastructure Site';
   const slaDate = issue.sla_due_at
     ? new Date(issue.sla_due_at).toLocaleDateString('en-IN', {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
       })
-    : 'Within 14 Calendar Days';
+    : `Within ${severity >= 3 ? 14 : 30} Calendar Days`;
+
+  const rawSummary =
+    issue.human_final_json?.technical_summary ||
+    issue.human_final_json?.description ||
+    issue.ai_raw_json?.technical_summary ||
+    issue.ai_raw_json?.description ||
+    '';
+  const userNote = (
+    issue.human_final_json?.user_note ||
+    extras?.userNote ||
+    ''
+  ).trim();
+  const summary =
+    rawSummary.trim() ||
+    userNote ||
+    `${category} defect observed at site requiring municipal remediation.`;
+  const remedy =
+    issue.human_final_json?.suggested_action?.trim() ||
+    issue.ai_raw_json?.suggested_action?.trim() ||
+    getDefaultSuggestedAction(category);
+  const detections = issue.ai_raw_json?.detections || [];
+  const detectionLine =
+    detections.length > 0
+      ? `\n   - Detected Visual Cue(s): ${detections.map((d) => d.label).join(', ')}`
+      : '';
 
   const subject = `[STILL POINT GRIEVANCE #${issue.id.slice(0, 8)}] URGENT: ${category} (Severity ${severity}) — ${wardName}`;
 
@@ -864,22 +905,26 @@ ${contact}
 ${authority?.department_name || 'Bruhat Bengaluru Mahanagara Palike (BBMP)'}
 ${wardName}
 
-SUBJECT: NOTICE OF CIVIC INFRASTRUCTURE DEFECT REQUIRING REMEDIATION
+SUBJECT: NOTICE OF ${category.toUpperCase()} DEFECT REQUIRING REMEDIATION
 TRACKING ID: STP-${issue.id.slice(0, 8).toUpperCase()}
 
 Dear Sir/Madam,
 
-This formal communication serves as an authenticated notice regarding an identified infrastructure defect captured via the STILL POINT platform with verified spatial EXIF / GPS telemetry:
+This formal communication serves as an authenticated notice regarding an identified ${category} defect captured via the STILL POINT platform with verified spatial EXIF / GPS telemetry:
 
 1. ASSET DETAILS:
-   - Asset Name: ${assetName}
+   - Asset / Site: ${assetName}
    - Defect Category: ${category}
    - Severity Level: ${severity} / 4 (${severity >= 3 ? 'HIGH PRIORITY' : 'STANDARD PRIORITY'})
-   - Location: Lat ${issue.lat?.toFixed(5) ?? '12.97160'}, Lng ${issue.lng?.toFixed(5) ?? '77.59460'} (Bengaluru)
+   - Location: Lat ${issue.lat?.toFixed(5) ?? '12.97160'}, Lng ${issue.lng?.toFixed(5) ?? '77.59460'} (Bengaluru)${
+     extras?.address ? `\n   - Street Address: ${extras.address}` : ''
+   }
 
 2. TECHNICAL ASSESSMENT:
-   - Summary: ${issue.human_final_json?.description || issue.ai_raw_json?.description || 'Structural surface defect impacting public safety.'}
-   - Prescribed Remedy: ${issue.human_final_json?.suggested_action || issue.ai_raw_json?.suggested_action || 'Deploy rapid restoration maintenance team.'}
+   - Summary: ${summary}${detectionLine}
+   - Prescribed Remedy: ${remedy}${
+     userNote ? `\n   - Citizen Observation: "${userNote}"` : ''
+   }
 
 3. STATUTORY SLA MANDATE:
    Under BBMP Citizen Charter bylaws, this defect is scheduled for mandatory remediation on or before: ${slaDate}.

@@ -1,48 +1,48 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Button, Input, Select, Textarea, StepIndicator, SeverityBadge } from '@/components/ui/shared';
-import { analyzeDefectPhoto } from '@/lib/ai-service';
+import { analyzeDefectPhoto, draftAuthorityNotice, getDefaultSuggestedAction } from '@/lib/ai-service';
 import { createIssue, routeIssueToAuthority, uploadMediaFile, findNearestAsset } from '@/lib/data-service';
 import { AIReportResult, DefectCategory, Authority } from '@/types';
 import { DEFECT_CATEGORIES } from '@/lib/constants';
 import { MOCK_AUTHORITIES } from '@/lib/mock-data';
 import { Camera, Upload, MapPin, Sparkles, CheckCircle2, ShieldCheck, ArrowRight, ArrowLeft, Navigation, Crosshair, AlertCircle } from 'lucide-react';
 import { useAuth } from '@/lib/hooks/use-auth';
-import { fileToCompressedBase64 } from '@/lib/utils';
+import { fileToCompressedBase64, imageUrlToCompressedBase64 } from '@/lib/utils';
 
 // Verified Bengaluru Civic Defect Samples
 const REAL_SAMPLE_DEFECTS = [
   {
-    name: 'Asphalt Crater & Pothole (Outer Ring Road, Bellandur)',
+    name: 'Asphalt Potholes (Bellandur / Outer Ring Road)',
     category: 'Pothole' as DefectCategory,
     lat: 12.9304,
     lng: 77.6784,
-    url: 'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800&auto=format&fit=crop&q=80',
-    notes: 'Severe 110mm depth asphalt crater on Bellandur ORR express lane near EcoSpace flyover.',
+    url: '/images/bengaluru/bengaluru-road-potholes.jpg',
+    notes: 'Deep asphalt pavement craters and surface fatigue along Bengaluru Outer Ring Road corridor.',
   },
   {
-    name: 'Fractured Tender SURE Granite Slab (100 Ft Rd, Indiranagar)',
+    name: 'Damaged Pedestrian Sidewalk (Indiranagar / MG Rd)',
     category: 'Broken Footpath Slab' as DefectCategory,
-    lat: 12.9719,
-    lng: 77.6412,
-    url: 'https://images.unsplash.com/photo-1590674899484-d5640e854abe?w=800&auto=format&fit=crop&q=80',
-    notes: 'Dislodged Tender SURE precast granite footpath slab creating a 50mm severe trip hazard near 12th Main junction.',
+    lat: 12.9784,
+    lng: 77.6408,
+    url: '/images/bengaluru/bengaluru-sidewalk-footpath.jpg',
+    notes: 'Displaced footpath slabs and uneven pedestrian walkway creating a trip hazard near Indiranagar Metro.',
   },
   {
-    name: 'Damaged BMTC Transit Shelter (Sony World Jn, Koramangala)',
+    name: 'BMTC Transit Shelter Wear (Shivajinagar Bus Depot)',
     category: 'Damaged Bus Shelter' as DefectCategory,
-    lat: 12.9352,
-    lng: 77.6245,
-    url: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800&auto=format&fit=crop&q=80',
-    notes: 'Shattered polycarbonate canopy section and rusted bench seating at Sony World Junction BMTC shelter.',
+    lat: 12.9857,
+    lng: 77.6057,
+    url: '/images/bengaluru/shivajinagar-bus-station.jpg',
+    notes: 'Damaged bus shelter bay roofing and commuter waiting area at Shivajinagar BMTC Bus Station.',
   },
   {
-    name: 'Severed Skywalk Railing & Hazard (Marathahalli Multiplex)',
+    name: 'Unbarricaded Drop Hazard (Peenya Metro Skywalk)',
     category: 'Missing Railing' as DefectCategory,
-    lat: 12.9569,
-    lng: 77.6983,
-    url: 'https://images.unsplash.com/photo-1570125909232-eb263c188f7e?w=800&auto=format&fit=crop&q=80',
-    notes: 'Severed safety railing stanchion on Marathahalli pedestrian skywalk over congested ORR highway.',
+    lat: 13.0329,
+    lng: 77.5194,
+    url: '/images/bengaluru/peenya-metro-barrier-hazard.jpg',
+    notes: 'Temporary barrel barricades guarding missing pedestrian safety railing near Peenya Metro station.',
   },
 ];
 
@@ -84,10 +84,13 @@ export function ReportIssuePage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiReport, setAiReport] = useState<AIReportResult | null>(null);
 
-  // Ward routing state
+  // Ward routing & dynamic municipal notice state
   const [assignedAuthority, setAssignedAuthority] = useState<Authority | null>(MOCK_AUTHORITIES[0]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdIssueId, setCreatedIssueId] = useState<string | null>(null);
+  const [noticeSubject, setNoticeSubject] = useState('');
+  const [noticeBody, setNoticeBody] = useState('');
+  const [noticeCustomized, setNoticeCustomized] = useState(false);
 
   // Pre-resolve ward immediately as coordinates change (instantaneous < 1ms)
   useEffect(() => {
@@ -95,6 +98,47 @@ export function ReportIssuePage() {
       if (auth) setAssignedAuthority(auth);
     });
   }, [lat, lng]);
+
+  const rebuildDynamicNotice = useCallback(() => {
+    if (!aiReport) return;
+    const slaDays = aiReport.severity >= 3 ? 14 : 30;
+    const slaDue = new Date(Date.now() + slaDays * 86400000).toISOString();
+    const matchedAsset = findNearestAsset(lat, lng);
+    const activeAuth = assignedAuthority || MOCK_AUTHORITIES[0];
+    const drafted = draftAuthorityNotice(
+      {
+        id: createdIssueId || 'STP-PREVIEW',
+        asset_id: matchedAsset.id,
+        reported_by: user?.id || null,
+        authority_id: activeAuth?.id || null,
+        category: aiReport.defect_category,
+        severity: aiReport.severity,
+        status: 'Reported',
+        ai_raw_json: aiReport,
+        human_final_json: {
+          ...aiReport,
+          technical_summary: aiReport.description || aiReport.technical_summary,
+          ...(userNotes.trim() ? { user_note: userNotes.trim() } : {}),
+        },
+        sla_due_at: slaDue,
+        escalation_count: 0,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        lat,
+        lng,
+      },
+      activeAuth,
+      matchedAsset,
+      { userNote: userNotes }
+    );
+    setNoticeSubject(drafted.subject);
+    setNoticeBody(drafted.body);
+  }, [aiReport, assignedAuthority, createdIssueId, lat, lng, user?.id, userNotes]);
+
+  useEffect(() => {
+    if (!aiReport || noticeCustomized) return;
+    rebuildDynamicNotice();
+  }, [aiReport, noticeCustomized, rebuildDynamicNotice]);
 
   // Real-time Device GPS Geolocation
   const handleGetCurrentLocation = () => {
@@ -185,12 +229,16 @@ export function ReportIssuePage() {
     if (!photoPreview) return;
     setCurrentStep(1);
     setIsAnalyzing(true);
+    setNoticeCustomized(false);
 
     try {
       let finalB64 = imageBase64;
       if (!finalB64 && photoFile) {
         finalB64 = await fileToCompressedBase64(photoFile);
         setImageBase64(finalB64);
+      } else if (!finalB64 && photoPreview.startsWith('/')) {
+        finalB64 = await imageUrlToCompressedBase64(photoPreview);
+        if (finalB64) setImageBase64(finalB64);
       }
 
       const enrichedNotes = `${userNotes} [Bengaluru BBMP Ward: ${assignedAuthority?.ward_name || 'BBMP'}] ${
@@ -245,6 +293,7 @@ export function ReportIssuePage() {
       const slaDays = aiReport.severity >= 3 ? 14 : 30;
       const slaDue = new Date(Date.now() + slaDays * 86400000).toISOString();
       const matchedAsset = findNearestAsset(lat, lng);
+      const summaryText = aiReport.description || aiReport.technical_summary;
 
       const created = await createIssue({
         asset_id: matchedAsset.id,
@@ -255,7 +304,12 @@ export function ReportIssuePage() {
         authority_id: assignedAuthority?.id || matchedAsset.authority_id || null,
         reported_by: user?.id || null,
         ai_raw_json: aiReport,
-        human_final_json: aiReport,
+        human_final_json: {
+          ...aiReport,
+          technical_summary: summaryText,
+          description: summaryText,
+          ...(userNotes.trim() ? { user_note: userNotes.trim() } : {}),
+        },
         sla_due_at: slaDue,
         media_url: mediaUrl,
         media_stage: 'before',
@@ -668,9 +722,14 @@ export function ReportIssuePage() {
               </label>
               <Select
                 value={aiReport.defect_category}
-                onChange={(e) =>
-                  setAiReport({ ...aiReport, defect_category: e.target.value as DefectCategory })
-                }
+                onChange={(e) => {
+                  const nextCat = e.target.value as DefectCategory;
+                  setAiReport({
+                    ...aiReport,
+                    defect_category: nextCat,
+                    suggested_action: getDefaultSuggestedAction(nextCat),
+                  });
+                }}
               >
                 {DEFECT_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -703,8 +762,14 @@ export function ReportIssuePage() {
               Final Technical Description
             </label>
             <Textarea
-              value={aiReport.description}
-              onChange={(e) => setAiReport({ ...aiReport, description: e.target.value })}
+              value={aiReport.description || aiReport.technical_summary}
+              onChange={(e) =>
+                setAiReport({
+                  ...aiReport,
+                  description: e.target.value,
+                  technical_summary: e.target.value,
+                })
+              }
               rows={3}
             />
           </div>
@@ -813,6 +878,49 @@ export function ReportIssuePage() {
                       Escalation Automated
                     </span>
                   </div>
+                </div>
+
+                {/* Dynamic Municipal Notice Preview */}
+                <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#E4E0D6] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#26302A]">
+                      Formal Municipal Notice (Auto-Drafted)
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-[11px] font-mono text-[#5E6F63]">
+                        To: {activeAuthority.email}
+                      </span>
+                      {noticeCustomized && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNoticeCustomized(false);
+                            rebuildDynamicNotice();
+                          }}
+                          className="text-[11px] font-semibold text-[#C58A66] hover:underline"
+                        >
+                          Reset Auto-Draft
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <Input
+                    value={noticeSubject}
+                    onChange={(e) => {
+                      setNoticeSubject(e.target.value);
+                      setNoticeCustomized(true);
+                    }}
+                    className="bg-white font-semibold text-xs"
+                  />
+                  <Textarea
+                    value={noticeBody}
+                    onChange={(e) => {
+                      setNoticeBody(e.target.value);
+                      setNoticeCustomized(true);
+                    }}
+                    rows={6}
+                    className="bg-white font-mono text-xs"
+                  />
                 </div>
 
                 {/* Actions */}

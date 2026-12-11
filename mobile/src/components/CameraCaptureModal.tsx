@@ -99,7 +99,7 @@ function formatStampTimestamp(iso: string): string {
 
 export function CameraCaptureModal({
   visible,
-  title = 'Field Defect Capture',
+  title = 'Camera',
   onClose,
   onCaptured,
 }: CameraCaptureModalProps) {
@@ -189,13 +189,14 @@ export function CameraCaptureModal({
 
   const finishCapture = useCallback(
     (finalUri: string, job: PendingCompositeJob, outWidth?: number, outHeight?: number) => {
+      const normalizedUri = finalUri.startsWith('/') ? `file://${finalUri}` : finalUri;
       setCompositeJob(null);
       setCanvasHtml(null);
       setPhotoLoaded(false);
       compositeAttemptedRef.current = false;
       setProcessing(false);
       onCaptured({
-        uri: finalUri,
+        uri: normalizedUri,
         width: outWidth ?? job.width,
         height: outHeight ?? job.height,
         lat: job.lat,
@@ -392,11 +393,11 @@ export function CameraCaptureModal({
           </Pressable>
           <View style={styles.titleBlock}>
             <Text style={styles.titleText}>{title}</Text>
-            <Text style={styles.subtitleText}>
-              {isOnline
-                ? 'GEOTAG WATERMARK · MAX 1600PX JPEG'
-                : 'OFFLINE GEOTAG · ADDRESS PENDING SYNC'}
-            </Text>
+            {!isOnline ? (
+              <View style={styles.offlineChip}>
+                <Text style={styles.offlineChipText}>Offline</Text>
+              </View>
+            ) : null}
           </View>
           <Pressable
             onPress={() => setFacing((prev) => (prev === 'back' ? 'front' : 'back'))}
@@ -417,21 +418,20 @@ export function CameraCaptureModal({
             <View style={styles.permIconCircle}>
               <Camera size={32} color={COLORS.clay} />
             </View>
-            <Text style={styles.permTitle}>Camera Permission Required</Text>
+            <Text style={styles.permTitle}>Camera Access</Text>
             <Text style={styles.permBody}>
-              STILL POINT needs camera access to capture geotagged evidence of
-              public infrastructure defects and completed repairs.
+              Allow camera access to capture geotagged photos.
             </Text>
             <View style={styles.permActions}>
               <Button
-                title="Grant Camera Permission"
+                title="Allow Camera"
                 variant="clay"
                 onPress={() => {
                   requestPermission();
                 }}
               />
               <Button
-                title="Choose From Gallery Instead"
+                title="Gallery"
                 variant="stone"
                 onPress={handleGalleryPick}
               />
@@ -621,7 +621,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   titleBlock: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
   },
   titleText: {
     fontFamily: FONT_FAMILIES.serif,
@@ -629,12 +631,17 @@ const styles = StyleSheet.create({
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.stone,
   },
-  subtitleText: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    color: COLORS.sage,
-    letterSpacing: 1.1,
-    marginTop: 2,
+  offlineChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADII.full,
+    backgroundColor: 'rgba(197, 138, 102, 0.22)',
+  },
+  offlineChipText: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 10,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.clay,
   },
   cameraWrapper: {
     flex: 1,

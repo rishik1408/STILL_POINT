@@ -36,8 +36,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
         sub: 'Extracted from EXIF camera telemetry (Bengaluru)',
         code: `{\n  "source": "camera_gps_exif",\n  "lat": 12.9716,\n  "lng": 77.5946,\n  "asset_hint": "MG Road / Vidhana Soudha Corridor"\n}`,
       },
-      image:
-        'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800&auto=format&fit=crop&q=80',
+      image: '/images/bengaluru/shivajinagar-bus-station.jpg',
     },
     {
       title: '2. AI Triage & Defect Classification',
@@ -49,8 +48,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
         sub: 'Assigned 14-day statutory SLA',
         code: `{\n  "defect_category": "Pothole",\n  "severity": 3,\n  "confidence": 0.94,\n  "action": "Bituminous cold-mix tack coat compaction"\n}`,
       },
-      image:
-        'https://images.unsplash.com/photo-1590674899484-d5640e854abe?w=800&auto=format&fit=crop&q=80',
+      image: '/images/bengaluru/peenya-metro-barrier-hazard.jpg',
     },
     {
       title: '3. Deterministic PostGIS Ward Route',
@@ -62,8 +60,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
         sub: 'Road Infrastructure Division — BBMP',
         code: `{\n  "ward_name": "BBMP East",\n  "engineer": "Er. K. Ramesh",\n  "email": "ee.east@bbmp.gov.in",\n  "routing": "ST_Contains(bbmp_polygon, point)"\n}`,
       },
-      image:
-        'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=800&auto=format&fit=crop&q=80',
+      image: '/images/bengaluru/kr-puram-hanging-bridge.jpg',
     },
     {
       title: '4. AI Repair Audit & Closure',
@@ -75,8 +72,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
         sub: 'Full surface reinstatement confirmed',
         code: `{\n  "audit_verdict": "Resolved",\n  "confidence": 0.96,\n  "status": "Verified Closed",\n  "remedial_action": "None required"\n}`,
       },
-      image:
-        'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=800&auto=format&fit=crop&q=80',
+      image: '/images/bengaluru/mg-road-metro-repaired.jpg',
     },
   ];
 

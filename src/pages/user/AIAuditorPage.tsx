@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Card, Button, Badge, Spinner } from '@/components/ui/shared';
 import { fetchIssues } from '@/lib/data-service';
 import { auditRepairPair } from '@/lib/ai-service';
+import { imageUrlToCompressedBase64 } from '@/lib/utils';
 import { Issue, AuditVerdict } from '@/types';
 import { CheckCircle2, AlertTriangle, XCircle, Sparkles, ShieldCheck, ArrowRight } from 'lucide-react';
 
@@ -43,12 +44,19 @@ export function AIAuditorPage() {
     try {
       const beforeUrl =
         selectedIssue.media?.find((m) => m.stage === 'before')?.file_url ||
-        'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800';
+        '/images/bengaluru/bengaluru-sidewalk-footpath.jpg';
       const afterUrl =
         selectedIssue.media?.find((m) => m.stage === 'after')?.file_url ||
-        'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=800';
+        '/images/bengaluru/mg-road-metro-repaired.jpg';
 
-      const res = await auditRepairPair(beforeUrl, afterUrl, selectedIssue.category);
+      const beforePayload =
+        (beforeUrl.startsWith('/') ? await imageUrlToCompressedBase64(beforeUrl) : null) ||
+        beforeUrl;
+      const afterPayload =
+        (afterUrl.startsWith('/') ? await imageUrlToCompressedBase64(afterUrl) : null) ||
+        afterUrl;
+
+      const res = await auditRepairPair(beforePayload, afterPayload, selectedIssue.category);
       setAuditResult(res);
     } catch (err) {
       console.error('Audit run failed:', err);
@@ -59,11 +67,11 @@ export function AIAuditorPage() {
 
   const beforePhoto =
     selectedIssue?.media?.find((m) => m.stage === 'before')?.file_url ||
-    'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800&auto=format&fit=crop&q=80';
+    '/images/bengaluru/bengaluru-sidewalk-footpath.jpg';
 
   const afterPhoto =
     selectedIssue?.media?.find((m) => m.stage === 'after')?.file_url ||
-    'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=800&auto=format&fit=crop&q=80';
+    '/images/bengaluru/mg-road-metro-repaired.jpg';
 
   return (
     <div className="space-y-6">

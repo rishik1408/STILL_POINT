@@ -11,7 +11,12 @@ import {
   parseGroundingDinoDetections,
   URBAN_DEFECT_LABELS,
 } from '@/lib/ai-service';
-import { BBMP_FALLBACK_AUTHORITIES } from '@/lib/bbmp-fallback';
+import {
+  BBMP_FALLBACK_ASSETS,
+  BBMP_FALLBACK_AUTHORITIES,
+  BBMP_FALLBACK_ISSUES,
+} from '@/lib/bbmp-fallback';
+import { BENGALURU_IMAGE_MAP, resolveImageSource } from '@/lib/bengaluru-images';
 import { resolveBBMPZone } from '@/lib/bbmp-zones';
 import { isPointInPolygon } from '@/lib/data-service';
 import { DEFAULT_COORDINATES, MAP_DEFAULT_CENTER } from '@/theme/tokens';
@@ -224,5 +229,54 @@ describe('STILL POINT Vision Transformer & AI Service (Bengaluru BBMP)', () => {
     expect(result.confidence).toBeGreaterThanOrEqual(0.85);
     expect(result.requires_human_review).toBe(false);
     expect(result.recommendations).toBeTruthy();
+  });
+
+  it('populates 16 real Bengaluru places (2 per BBMP zone) with bundled images and dynamic notices', () => {
+    expect(BBMP_FALLBACK_ASSETS).toHaveLength(16);
+
+    const perZoneCounts: Record<string, number> = {};
+    for (const asset of BBMP_FALLBACK_ASSETS) {
+      expect(asset.photo_url).toMatch(/^local:\/\/bengaluru\/.+\.jpg$/);
+      expect(BENGALURU_IMAGE_MAP[asset.photo_url!]).toBeDefined();
+      expect(resolveImageSource(asset.photo_url)).toBeDefined();
+      expect(asset.lat).toBeDefined();
+      expect(asset.lng).toBeDefined();
+
+      const matched = resolveBBMPZone(asset.lat!, asset.lng!, BBMP_FALLBACK_AUTHORITIES);
+      expect(matched.id).toBe(asset.authority_id);
+      expect(isPointInPolygon(asset.lng!, asset.lat!, matched.ward_polygon)).toBe(true);
+      perZoneCounts[matched.id] = (perZoneCounts[matched.id] || 0) + 1;
+    }
+
+    expect(Object.keys(perZoneCounts)).toHaveLength(8);
+    for (const count of Object.values(perZoneCounts)) {
+      expect(count).toBe(2);
+    }
+
+    for (const issue of BBMP_FALLBACK_ISSUES) {
+      for (const m of issue.media || []) {
+        expect(m.file_url).not.toContain('unsplash.com');
+        expect(m.file_url).toMatch(/^local:\/\/bengaluru\/.+\.jpg$/);
+        expect(resolveImageSource(m.file_url)).toBeDefined();
+      }
+    }
+
+    const busNotice = draftAuthorityNotice({
+      ticketId: 'dyn-001',
+      category: 'Missing Railing',
+      severity: 4,
+      lat: 13.0329,
+      lng: 77.5194,
+      technicalSummary: 'Guardrail missing along Peenya skywalk stairs.',
+      userNote: 'Commuters forced to walk near open drop.',
+      detectedLabels: ['damaged signage', 'missing railing'],
+      authority: BBMP_FALLBACK_AUTHORITIES[6],
+      asset: BBMP_FALLBACK_ASSETS[12],
+    });
+    expect(busNotice.subject).toContain('Missing Railing');
+    expect(busNotice.subject).not.toContain('Broken Footpath Slab');
+    expect(busNotice.body).toContain('Guardrail missing along Peenya skywalk stairs.');
+    expect(busNotice.body).toContain('Commuters forced to walk near open drop.');
+    expect(busNotice.body).toContain('Peenya Metro Foot Over Bridge');
   });
 });

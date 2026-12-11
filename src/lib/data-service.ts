@@ -89,15 +89,24 @@ export function isPointInPolygon(lng: number, lat: number, polygonGeom: unknown)
   return isPointInZonePolygon(lng, lat, polygonGeom);
 }
 
+const ASSET_PHOTO_BY_ID = new Map<string, string>(
+  MOCK_ASSETS.filter((a) => Boolean(a.photo_url)).map((a) => [a.id, a.photo_url as string])
+);
+
 /**
  * Normalizes an Asset database row into the strongly typed Asset interface
  */
 function normalizeAsset(row: Record<string, unknown>): Asset {
   const coords = extractCoordinates(row.geom);
   const authority = (row.authorities || row.authority || undefined) as Authority | undefined;
+  const id = String(row.id);
+  const photoUrl =
+    typeof row.photo_url === 'string' && row.photo_url.trim()
+      ? row.photo_url.trim()
+      : ASSET_PHOTO_BY_ID.get(id);
 
   return {
-    id: String(row.id),
+    id,
     name: String(row.name || ''),
     asset_type: row.asset_type as Asset['asset_type'],
     geom: row.geom,
@@ -105,6 +114,7 @@ function normalizeAsset(row: Record<string, unknown>): Asset {
     condition_score: Number(row.condition_score ?? 100),
     status: String(row.status || 'Active'),
     created_at: String(row.created_at || new Date().toISOString()),
+    ...(photoUrl ? { photo_url: photoUrl } : {}),
     authority,
     lat: coords?.lat,
     lng: coords?.lng,

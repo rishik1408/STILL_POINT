@@ -1,12 +1,7 @@
 // ============================================================
-// STILL POINT Mobile — Tab 2: Report Infrastructure Defect
-// Mirrors src/app/user/report/page.tsx 6-step pipeline with:
-//   - expo-camera + gallery fallback compressed to 1600px JPEG
-//   - expo-location live GPS coordinate capture
-//   - POST /api/ai/report -> Citizen Verification Gate
-//   - Deterministic Ward Routing + Supabase persistence
-//   - POST /api/ai/draft-email & POST /api/email/send
-//   - NetInfo offline queue (expo-sqlite + expo-file-system) with auto-sync
+// STILL POINT Mobile — Tab 2: Streamlined 3-Step Report Flow
+// Capture -> Review (AI triage + verify + zone + optional notice) -> Sent
+// Preserves full offline SQLite + FileSystem auto-sync & AI vision cascade.
 // ============================================================
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -26,17 +21,12 @@ import * as Location from 'expo-location';
 import NetInfo from '@react-native-community/netinfo';
 import {
   AlertCircle,
-  ArrowRight,
-  Bot,
   Building2,
   Camera,
-  Check,
   CheckCircle2,
   CloudOff,
-  Mail,
   MapPin,
   RefreshCw,
-  Send,
   WifiOff,
 } from 'lucide-react-native';
 import {
@@ -47,16 +37,16 @@ import {
   Badge,
   Button,
   Card,
-  SectionHeader,
-  SeverityBadge,
   StepIndicator,
 } from '@/components/ui';
 import {
   analyzeDefectPhoto,
   draftAuthorityNotice,
+  getDefaultSuggestedAction,
 } from '@/lib/ai-service';
 import {
   createIssue,
+  findNearestAsset,
   queueOutboxNotice,
   routeIssueToAuthority,
   uploadMediaFromUri,
@@ -90,14 +80,7 @@ import {
   OfflineDraftRecord,
 } from '@/types';
 
-const STEPS = [
-  'Photo & GPS',
-  'AI Triage',
-  'Verify',
-  'Ward Route',
-  'Notice',
-  'Done',
-];
+const STEPS = ['Capture', 'Review', 'Sent'];
 
 export default function ReportDefectScreen() {
   const router = useRouter();
@@ -106,10 +89,11 @@ export default function ReportDefectScreen() {
   // Connectivity & Offline Queue state
   const [isOnline, setIsOnline] = useState(true);
   const [pendingDrafts, setPendingDrafts] = useState<OfflineDraftRecord[]>([]);
+  const [showQueueDetails, setShowQueueDetails] = useState(false);
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
   const [offlineSavedBanner, setOfflineSavedBanner] = useState<string | null>(null);
 
-  // Step 1: Photo & GPS (Defaulting to Bengaluru BBMP center)
+  // Step 0: Photo & GPS
   const [cameraOpen, setCameraOpen] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [gpsLocation, setGpsLocation] = useState<GeoPoint>({
@@ -118,6 +102,7 @@ export default function ReportDefectScreen() {
   });
   const [latText, setLatText] = useState(DEFAULT_COORDINATES.lat.toFixed(4));
   const [lngText, setLngText] = useState(DEFAULT_COORDINATES.lng.toFixed(4));
+  const [showCoordsEditor, setShowCoordsEditor] = useState(false);
   const [streetAddress, setStreetAddress] = useState<string>(ADDRESS_PENDING_LABEL);
   const [addressPending, setAddressPending] = useState<boolean>(true);
   const [locationSource, setLocationSource] = useState<LocationSource>('manual');
@@ -125,27 +110,25 @@ export default function ReportDefectScreen() {
   const [capturedAt, setCapturedAt] = useState<string>(new Date().toISOString());
   const [citizenNote, setCitizenNote] = useState('');
 
-  // Step 2: AI Triage
+  // Step 1: AI Triage, Verification, Zone Routing & Collapsible Notice
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiRawResult, setAiRawResult] = useState<AIReportResult | null>(null);
   const [stepError, setStepError] = useState<string | null>(null);
 
-  // Step 3: Citizen Verification
   const [verifiedCategory, setVerifiedCategory] = useState<DefectCategory>('Pothole');
   const [verifiedSeverity, setVerifiedSeverity] = useState<number>(3);
   const [verifiedSummary, setVerifiedSummary] = useState('');
 
-  // Step 4: Ward Routing
   const [mappedAuthority, setMappedAuthority] = useState<Authority | null>(null);
   const [slaDays, setSlaDays] = useState<number>(14);
 
-  // Step 5: Notice Email
+  const [showNoticeEditor, setShowNoticeEditor] = useState(false);
+  const [noticeCustomized, setNoticeCustomized] = useState(false);
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
-  const [isDraftingEmail, setIsDraftingEmail] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Step 6: Confirmation
+  // Step 2: Confirmation
   const [generatedTicketId, setGeneratedTicketId] = useState('');
 
   const refreshPendingQueue = useCallback(async () => {
@@ -166,12 +149,12 @@ export default function ReportDefectScreen() {
       await refreshPendingQueue();
       if (summary.syncedCount > 0) {
         setOfflineSavedBanner(
-          `Synchronized ${summary.syncedCount} offline report${summary.syncedCount > 1 ? 's' : ''} (including reverse-geocoded addresses) to STILL POINT.`
+          `Synced ${summary.syncedCount} report${summary.syncedCount > 1 ? 's' : ''}.`
         );
       } else if (summary.failedCount > 0) {
         Alert.alert(
-          'Partial Sync',
-          `${summary.failedCount} draft(s) could not sync yet: ${summary.errors[0]?.error || 'Network error'}`
+          'Sync incomplete',
+          summary.errors[0]?.error || 'Unable to sync queued reports.'
         );
       }
     } finally {
@@ -179,7 +162,6 @@ export default function ReportDefectScreen() {
     }
   }, [refreshPendingQueue]);
 
-  // Monitor network state & auto-sync queued drafts
   useEffect(() => {
     refreshPendingQueue();
     const unsub = NetInfo.addEventListener((state) => {
@@ -201,16 +183,11 @@ export default function ReportDefectScreen() {
     return unsub;
   }, [refreshPendingQueue]);
 
-  // Acquire device GPS via expo-location and reverse-geocode via OSM Nominatim
   const captureDeviceGps = useCallback(async () => {
     setCapturingGps(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert(
-          'Location Permission',
-          'GPS permission was denied. You can adjust coordinates manually below.'
-        );
         return;
       }
 
@@ -231,13 +208,12 @@ export default function ReportDefectScreen() {
       setStreetAddress(geo.address);
       setAddressPending(geo.pending);
     } catch {
-      Alert.alert('GPS Notice', 'Could not lock onto GPS signal. Using last known coordinates.');
+      // Keep last known coordinates silently
     } finally {
       setCapturingGps(false);
     }
   }, []);
 
-  // Automatically request GPS when opening report tab
   useEffect(() => {
     captureDeviceGps();
   }, [captureDeviceGps]);
@@ -266,7 +242,6 @@ export default function ReportDefectScreen() {
     return coords;
   };
 
-  // Save report locally to expo-sqlite + expo-file-system when offline
   const saveToOfflineQueue = async () => {
     if (!photoUri) return;
     const coords = syncParsedCoords();
@@ -282,22 +257,88 @@ export default function ReportDefectScreen() {
         note: citizenNote,
       });
       await refreshPendingQueue();
-      setOfflineSavedBanner(
-        'Saved watermarked JPEG to offline SQLite queue ("Address pending sync"). It will auto-geocode and upload once connectivity returns.'
-      );
+      setOfflineSavedBanner('Saved offline. Will sync automatically.');
       setPhotoUri(null);
       setCitizenNote('');
       setCurrentStep(0);
     } catch (err) {
       Alert.alert(
-        'Offline Save Error',
-        err instanceof Error ? err.message : 'Unable to save draft locally.'
+        'Save error',
+        err instanceof Error ? err.message : 'Unable to save draft.'
       );
     }
   };
 
-  // Step 1 -> Step 2: Client-side AI structural triage (Groq LLM / Bengaluru BBMP engine)
-  const proceedToAITriage = async () => {
+  const effectiveSuggestedAction =
+    verifiedCategory === aiRawResult?.defect_category && aiRawResult?.suggested_action
+      ? aiRawResult.suggested_action
+      : getDefaultSuggestedAction(verifiedCategory);
+
+  const rebuildDynamicNotice = useCallback(
+    (override?: {
+      ticketId?: string;
+      category?: DefectCategory;
+      severity?: number;
+      summary?: string;
+      suggestedAction?: string;
+      authority?: Authority | null;
+      detections?: AIReportResult['detections'];
+      lat?: number;
+      lng?: number;
+    }) => {
+      const targetLat = override?.lat ?? gpsLocation.lat;
+      const targetLng = override?.lng ?? gpsLocation.lng;
+      const targetCat = override?.category ?? verifiedCategory;
+      const targetSev = override?.severity ?? verifiedSeverity;
+      const targetDays = targetSev >= 3 ? 14 : 30;
+      const slaDue = new Date(Date.now() + targetDays * 86400000).toISOString();
+      const nearestAsset = findNearestAsset(targetLat, targetLng);
+
+      const drafted = draftAuthorityNotice({
+        ticketId: override?.ticketId ?? (generatedTicketId || 'STILL-NEW'),
+        category: targetCat,
+        severity: targetSev,
+        lat: targetLat,
+        lng: targetLng,
+        address: !addressPending ? streetAddress : undefined,
+        technicalSummary: override?.summary ?? verifiedSummary,
+        suggestedAction:
+          override?.suggestedAction ?? getDefaultSuggestedAction(targetCat),
+        userNote: citizenNote,
+        detectedLabels: (override?.detections ?? aiRawResult?.detections)?.map(
+          (d) => d.label
+        ),
+        slaDueAt: slaDue,
+        authority: override?.authority ?? mappedAuthority,
+        asset: nearestAsset,
+      });
+      setEmailSubject(drafted.subject);
+      setEmailBody(drafted.body);
+      return drafted;
+    },
+    [
+      addressPending,
+      aiRawResult?.detections,
+      citizenNote,
+      generatedTicketId,
+      gpsLocation.lat,
+      gpsLocation.lng,
+      mappedAuthority,
+      streetAddress,
+      verifiedCategory,
+      verifiedSeverity,
+      verifiedSummary,
+    ]
+  );
+
+  // Dynamically refresh the municipal notice whenever verified defect fields change
+  useEffect(() => {
+    if (currentStep !== 1 || isAnalyzing || noticeCustomized) return;
+    rebuildDynamicNotice();
+  }, [currentStep, isAnalyzing, noticeCustomized, rebuildDynamicNotice]);
+
+  // Step 0 -> Step 1: Run AI triage + BBMP routing + draft notice in one clean pass
+  const handleContinue = async () => {
     if (!photoUri) return;
     setStepError(null);
     const coords = syncParsedCoords();
@@ -309,88 +350,89 @@ export default function ReportDefectScreen() {
 
     setCurrentStep(1);
     setIsAnalyzing(true);
+    setShowNoticeEditor(false);
+    setNoticeCustomized(false);
+
+    const provisionalTicket =
+      'STILL-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+    setGeneratedTicketId(provisionalTicket);
 
     try {
-      const data = await analyzeDefectPhoto({
-        photoUri,
-        lat: coords.lat,
-        lng: coords.lng,
-        userNotes: citizenNote,
-      });
+      const [data, ward] = await Promise.all([
+        analyzeDefectPhoto({
+          photoUri,
+          lat: coords.lat,
+          lng: coords.lng,
+          userNotes: citizenNote,
+        }),
+        routeIssueToAuthority(coords.lat, coords.lng),
+      ]);
+
+      const nextDays = data.severity >= 3 ? 14 : 30;
+      const detectedSummary =
+        data.technical_summary?.trim() ||
+        citizenNote.trim() ||
+        `${data.defect_category} defect captured in field inspection.`;
 
       setAiRawResult(data);
       setVerifiedCategory(data.defect_category);
       setVerifiedSeverity(data.severity);
-      setVerifiedSummary(data.technical_summary);
-
-      const ward = await routeIssueToAuthority(coords.lat, coords.lng);
+      setVerifiedSummary(detectedSummary);
       setMappedAuthority(ward);
-      setSlaDays(data.severity >= 3 ? 14 : 30);
+      setSlaDays(nextDays);
+
+      rebuildDynamicNotice({
+        ticketId: provisionalTicket,
+        category: data.defect_category,
+        severity: data.severity,
+        summary: detectedSummary,
+        suggestedAction:
+          data.suggested_action || getDefaultSuggestedAction(data.defect_category),
+        authority: ward,
+        detections: data.detections,
+        lat: coords.lat,
+        lng: coords.lng,
+      });
     } catch (err) {
-      setStepError(err instanceof Error ? err.message : 'AI structural triage failed.');
-      const fallback: AIReportResult = {
-        defect_category: 'Pothole',
-        severity: 3,
-        confidence: 0.88,
-        technical_summary:
-          citizenNote.trim() ||
-          'Surface defect captured in field. Manual verification requested prior to BBMP ward dispatch.',
-        repair_urgency: 'High (SLA 14 Days)',
-        suggested_action: 'Deploy rapid restoration maintenance team.',
-      };
+      setStepError(err instanceof Error ? err.message : 'Unable to analyze photo.');
+      const [fallback, ward] = await Promise.all([
+        analyzeDefectPhoto(
+          {
+            userNotes: citizenNote,
+            lat: coords.lat,
+            lng: coords.lng,
+          },
+          { hfApiKey: '', groqApiKey: '', geminiApiKey: '' }
+        ),
+        routeIssueToAuthority(coords.lat, coords.lng).catch(() => null),
+      ]);
+      const fallbackSummary =
+        citizenNote.trim() || fallback.technical_summary;
       setAiRawResult(fallback);
       setVerifiedCategory(fallback.defect_category);
       setVerifiedSeverity(fallback.severity);
-      setVerifiedSummary(fallback.technical_summary);
+      setVerifiedSummary(fallbackSummary);
+      setMappedAuthority(ward);
+      setSlaDays(fallback.severity >= 3 ? 14 : 30);
+
+      rebuildDynamicNotice({
+        ticketId: provisionalTicket,
+        category: fallback.defect_category,
+        severity: fallback.severity,
+        summary: fallbackSummary,
+        suggestedAction:
+          fallback.suggested_action || getDefaultSuggestedAction(fallback.defect_category),
+        authority: ward,
+        detections: fallback.detections,
+        lat: coords.lat,
+        lng: coords.lng,
+      });
     } finally {
       setIsAnalyzing(false);
     }
   };
 
-  // Step 3 -> Step 4: Route Ward
-  const proceedToRouting = async () => {
-    const coords = syncParsedCoords();
-    const ward = await routeIssueToAuthority(coords.lat, coords.lng);
-    setMappedAuthority(ward);
-    setSlaDays(verifiedSeverity >= 3 ? 14 : 30);
-    setCurrentStep(3);
-  };
-
-  // Step 4 -> Step 5: Draft Bengaluru BBMP formal SLA notice client-side
-  const proceedToEmailDraft = async () => {
-    setCurrentStep(4);
-    setIsDraftingEmail(true);
-    setStepError(null);
-
-    const coords = syncParsedCoords();
-    const provisionalTicket =
-      'STILL-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-    setGeneratedTicketId(provisionalTicket);
-
-    const slaDue = new Date(
-      Date.now() + (verifiedSeverity >= 3 ? 14 : 30) * 86400000
-    ).toISOString();
-
-    const drafted = draftAuthorityNotice({
-      ticketId: provisionalTicket,
-      category: verifiedCategory,
-      severity: verifiedSeverity,
-      lat: coords.lat,
-      lng: coords.lng,
-      address: !addressPending ? streetAddress : undefined,
-      technicalSummary: verifiedSummary,
-      suggestedAction: aiRawResult?.suggested_action,
-      userNote: citizenNote,
-      slaDueAt: slaDue,
-      authority: mappedAuthority,
-    });
-
-    setEmailSubject(drafted.subject);
-    setEmailBody(drafted.body);
-    setIsDraftingEmail(false);
-  };
-
-  // Step 5 -> Step 6: Upload photo, save Supabase issue, log notice to Supabase outbox
+  // Step 1 -> Step 2: Upload watermarked JPEG, create issue, queue outbox notice
   const dispatchAndSubmit = async () => {
     setIsSubmitting(true);
     setStepError(null);
@@ -405,21 +447,44 @@ export default function ReportDefectScreen() {
         }
       }
 
-      const slaDue = new Date(
-        Date.now() + (verifiedSeverity >= 3 ? 14 : 30) * 86400000
-      ).toISOString();
+      const nextDays = verifiedSeverity >= 3 ? 14 : 30;
+      const slaDue = new Date(Date.now() + nextDays * 86400000).toISOString();
+      const nearestAsset = findNearestAsset(coords.lat, coords.lng);
+
+      let finalSubject = emailSubject;
+      let finalBody = emailBody;
+      if (!noticeCustomized) {
+        const refreshed = draftAuthorityNotice({
+          ticketId: generatedTicketId || 'STILL-NEW',
+          category: verifiedCategory,
+          severity: verifiedSeverity,
+          lat: coords.lat,
+          lng: coords.lng,
+          address: !addressPending ? streetAddress : undefined,
+          technicalSummary: verifiedSummary,
+          suggestedAction: effectiveSuggestedAction,
+          userNote: citizenNote,
+          detectedLabels: aiRawResult?.detections?.map((d) => d.label),
+          slaDueAt: slaDue,
+          authority: mappedAuthority,
+          asset: nearestAsset,
+        });
+        finalSubject = refreshed.subject;
+        finalBody = refreshed.body;
+      }
 
       const createRes = await createIssue({
+        asset_id: nearestAsset.id,
         category: verifiedCategory,
         severity: verifiedSeverity,
         status: 'Reported',
         lat: coords.lat,
         lng: coords.lng,
-        authority_id: mappedAuthority?.id || null,
+        authority_id: mappedAuthority?.id || nearestAsset.authority_id || null,
         media_url: uploadedUrl,
         media_stage: 'before',
         sla_due_at: slaDue,
-        initial_notes: citizenNote || 'Defect reported via STILL POINT Android App.',
+        initial_notes: citizenNote || 'Defect reported via mobile app.',
         ai_raw_json: aiRawResult,
         human_final_json: {
           defect_category: verifiedCategory,
@@ -427,7 +492,7 @@ export default function ReportDefectScreen() {
           confidence: aiRawResult?.confidence || 0.94,
           technical_summary: verifiedSummary,
           description: verifiedSummary,
-          suggested_action: aiRawResult?.suggested_action,
+          suggested_action: effectiveSuggestedAction,
           repair_urgency:
             verifiedSeverity >= 3 ? 'High (SLA 14 Days)' : 'Standard (SLA 30 Days)',
           ...(citizenNote.trim() ? { user_note: citizenNote.trim() } : {}),
@@ -441,16 +506,16 @@ export default function ReportDefectScreen() {
         await queueOutboxNotice({
           issueId: createRes.issue.id,
           toEmail: mappedAuthority?.email || DEFAULT_BBMP_AUTHORITY.email,
-          subject: emailSubject,
-          body: emailBody,
+          subject: finalSubject,
+          body: finalBody,
           status: 'sent',
         });
       }
 
-      setCurrentStep(5);
+      setCurrentStep(2);
     } catch (err) {
       setStepError(
-        err instanceof Error ? err.message : 'Unable to dispatch ticket at this time.'
+        err instanceof Error ? err.message : 'Unable to submit report.'
       );
     } finally {
       setIsSubmitting(false);
@@ -464,7 +529,14 @@ export default function ReportDefectScreen() {
     setAiRawResult(null);
     setStepError(null);
     setOfflineSavedBanner(null);
+    setShowCoordsEditor(false);
+    setShowNoticeEditor(false);
+    setNoticeCustomized(false);
   };
+
+  const shortZone =
+    mappedAuthority?.ward_name?.split('(')[0]?.trim() ||
+    DEFAULT_BBMP_AUTHORITY.ward_name.split('(')[0].trim();
 
   return (
     <ScrollView
@@ -475,49 +547,39 @@ export default function ReportDefectScreen() {
     >
       <CameraCaptureModal
         visible={cameraOpen}
-        title="Capture Infrastructure Defect"
+        title="Camera"
         onClose={() => setCameraOpen(false)}
         onCaptured={handlePhotoCaptured}
       />
 
-      <SectionHeader
-        eyebrow="Civic Intake Pipeline"
-        tag="6-Step Verification"
-        title="Report Infrastructure Defect"
-        subtitle="Camera capture → AI structural triage → Citizen verification → Ward routing → Formal notice."
-      />
+      {/* Sleek 3-Step Progress Bar */}
+      <StepIndicator steps={STEPS} currentStep={currentStep} />
 
-      {/* Offline Status Banner */}
+      {/* Compact Status Banners */}
       {!isOnline ? (
         <View style={styles.offlineBanner}>
-          <WifiOff size={16} color={COLORS.dangerText} />
+          <WifiOff size={15} color={COLORS.dangerText} />
           <Text style={styles.offlineBannerText}>
-            You are currently offline. Reports captured now are saved locally in SQLite and will auto-sync when connectivity returns.
+            Offline — reports save to device
           </Text>
         </View>
       ) : null}
 
-      {/* Pending Offline Drafts Queue Banner */}
       {pendingDrafts.length > 0 ? (
         <View style={styles.queueBannerCard}>
           <View style={styles.queueBannerTop}>
-            <View style={styles.queueBannerLeft}>
-              <CloudOff size={16} color={COLORS.clayText} />
-              <View style={styles.flex}>
-                <Text style={styles.queueBannerTitle}>
-                  {pendingDrafts.length} Pending Offline Report
-                  {pendingDrafts.length > 1 ? 's' : ''}
-                </Text>
-                <Text style={styles.queueBannerSub}>
-                  {isOnline
-                    ? 'Connection restored — ready to geocode & synchronize.'
-                    : 'Waiting for cellular or Wi-Fi connection.'}
-                </Text>
-              </View>
-            </View>
+            <Pressable
+              onPress={() => setShowQueueDetails((prev) => !prev)}
+              style={styles.queueBannerLeft}
+            >
+              <CloudOff size={15} color={COLORS.clayText} />
+              <Text style={styles.queueBannerTitle}>
+                {pendingDrafts.length} queued
+              </Text>
+            </Pressable>
             {isOnline ? (
               <Button
-                title="Sync Now"
+                title="Sync"
                 variant="clay"
                 size="sm"
                 loading={isSyncingQueue}
@@ -525,31 +587,24 @@ export default function ReportDefectScreen() {
               />
             ) : null}
           </View>
-          <View style={styles.queueItemsList}>
-            {pendingDrafts.slice(0, 3).map((d) => (
-              <View key={d.id} style={styles.queueItemRow}>
-                <Text style={styles.queueItemCoords} numberOfLines={1}>
+          {showQueueDetails ? (
+            <View style={styles.queueItemsList}>
+              {pendingDrafts.slice(0, 3).map((d) => (
+                <Text key={d.id} style={styles.queueItemCoords} numberOfLines={1}>
                   #{d.id} · {d.address}
                 </Text>
-                <Badge
-                  label={d.syncStatus.toUpperCase()}
-                  variant={d.syncStatus === 'failed' ? 'red' : 'amber'}
-                />
-              </View>
-            ))}
-          </View>
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
       {offlineSavedBanner ? (
         <View style={styles.successBanner}>
-          <CheckCircle2 size={16} color={COLORS.moss} />
+          <CheckCircle2 size={15} color={COLORS.moss} />
           <Text style={styles.successBannerText}>{offlineSavedBanner}</Text>
         </View>
       ) : null}
-
-      {/* Stepper */}
-      <StepIndicator steps={STEPS} currentStep={currentStep} />
 
       {stepError ? (
         <View style={styles.errorBanner}>
@@ -558,223 +613,264 @@ export default function ReportDefectScreen() {
         </View>
       ) : null}
 
-      {/* ================= STEP 1: PHOTO & GPS ================= */}
+      {/* ================= STEP 0: CAPTURE ================= */}
       {currentStep === 0 ? (
-        <Card style={styles.stepCard}>
-          <View style={styles.stepHeader}>
-            <View style={styles.stepIconWrap}>
-              <Camera size={16} color={COLORS.clay} />
+        <Card variant="white" style={styles.stepCard}>
+          {photoUri ? (
+            <View style={styles.photoPreviewBox}>
+              <Image
+                source={{ uri: photoUri }}
+                style={styles.previewImage}
+                resizeMode="cover"
+              />
+              <Pressable
+                onPress={() => setCameraOpen(true)}
+                style={styles.retakePill}
+              >
+                <Camera size={13} color={COLORS.stone} />
+                <Text style={styles.retakeText}>Retake</Text>
+              </Pressable>
             </View>
-            <View style={styles.flex}>
-              <Text style={styles.stepOverline}>STEP 1 OF 6</Text>
-              <Text style={styles.stepTitle}>Geotagged Field Capture</Text>
-            </View>
-            <Badge label="1600px JPEG" variant="moss" />
-          </View>
+          ) : (
+            <Pressable
+              onPress={() => setCameraOpen(true)}
+              style={({ pressed }) => [styles.captureZone, pressed && { opacity: 0.85 }]}
+            >
+              <View style={styles.cameraCircle}>
+                <Camera size={24} color={COLORS.moss} />
+              </View>
+              <Text style={styles.captureHeadline}>Add Photo</Text>
+            </Pressable>
+          )}
 
-          <Pressable
-            onPress={() => setCameraOpen(true)}
-            style={styles.captureZone}
-          >
-            {photoUri ? (
-              <View style={styles.previewWrap}>
-                <Image source={{ uri: photoUri }} style={styles.previewImage} resizeMode="cover" />
-                <Text style={styles.replaceHint}>Tap to retake or select another photo</Text>
-              </View>
-            ) : (
-              <View style={styles.emptyCapture}>
-                <View style={styles.cameraCircle}>
-                  <Camera size={28} color={COLORS.moss} />
-                </View>
-                <Text style={styles.captureHeadline}>Capture Photo or Choose Gallery</Text>
-                <Text style={styles.captureSub}>
-                  Auto-compresses to max 1600px JPEG for low-bandwidth field triage
-                </Text>
-              </View>
-            )}
-          </Pressable>
-
-          {/* GPS Coordinates Box */}
-          <View style={styles.gpsBox}>
-            <View style={styles.gpsHeader}>
-              <View style={styles.iconRow}>
-                <MapPin size={15} color={COLORS.clay} />
-                <Text style={styles.gpsTitle}>Geospatial Coordinates</Text>
-              </View>
-              <View style={styles.iconRow}>
-                <Badge label={`Source: ${locationSource}`} variant="default" />
-                <Pressable onPress={captureDeviceGps} style={styles.gpsRefreshBtn}>
-                  {capturingGps ? (
-                    <ActivityIndicator size="small" color={COLORS.bark} />
-                  ) : (
-                    <RefreshCw size={14} color={COLORS.bark} />
-                  )}
-                </Pressable>
-              </View>
-            </View>
-
-            <View style={styles.coordInputs}>
-              <View style={styles.flex}>
-                <Text style={styles.fieldLabel}>Latitude (° N)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={latText}
-                  onChangeText={(t) => {
-                    setLatText(t);
-                    setLocationSource('manual');
-                  }}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View style={styles.flex}>
-                <Text style={styles.fieldLabel}>Longitude (° E)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={lngText}
-                  onChangeText={(t) => {
-                    setLngText(t);
-                    setLocationSource('manual');
-                  }}
-                  keyboardType="numeric"
-                />
-              </View>
-            </View>
-
-            <View style={styles.addressRow}>
-              <Text style={styles.fieldLabel}>
-                {addressPending ? 'REVERSE GEOCODING (OFFLINE)' : 'STREET ADDRESS (NOMINATIM)'}
-              </Text>
+          {/* Compact Single-Row Location Strip */}
+          <View style={styles.locationStrip}>
+            <View style={styles.locationRow}>
+              <MapPin size={15} color={COLORS.clay} />
               <Text style={styles.addressValue} numberOfLines={2}>
                 {streetAddress}
               </Text>
+              <Pressable
+                onPress={captureDeviceGps}
+                style={styles.gpsRefreshBtn}
+                accessibilityLabel="Refresh GPS"
+              >
+                {capturingGps ? (
+                  <ActivityIndicator size="small" color={COLORS.bark} />
+                ) : (
+                  <RefreshCw size={14} color={COLORS.moss} />
+                )}
+              </Pressable>
+              <Pressable
+                onPress={() => setShowCoordsEditor((prev) => !prev)}
+                style={styles.editLinkBtn}
+              >
+                <Text style={styles.editLinkText}>
+                  {showCoordsEditor ? 'Done' : 'Edit'}
+                </Text>
+              </Pressable>
             </View>
+
+            {showCoordsEditor ? (
+              <View style={styles.coordInputs}>
+                <View style={styles.flex}>
+                  <Text style={styles.coordLabel}>Lat</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={latText}
+                    onChangeText={(t) => {
+                      setLatText(t);
+                      setLocationSource('manual');
+                    }}
+                    keyboardType="numeric"
+                  />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={styles.coordLabel}>Lng</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={lngText}
+                    onChangeText={(t) => {
+                      setLngText(t);
+                      setLocationSource('manual');
+                    }}
+                    keyboardType="numeric"
+                  />
+                </View>
+              </View>
+            ) : null}
           </View>
 
-          {/* Citizen Note */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Citizen Observation (Optional)</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              placeholder="Describe the defect, e.g. Deep pothole across eastbound lane..."
-              placeholderTextColor={COLORS.sage}
-              value={citizenNote}
-              onChangeText={setCitizenNote}
-              multiline
-              numberOfLines={3}
-              textAlignVertical="top"
-            />
-          </View>
+          <TextInput
+            style={[styles.input, styles.textArea]}
+            placeholder="Add a note (optional)"
+            placeholderTextColor={COLORS.sage}
+            value={citizenNote}
+            onChangeText={setCitizenNote}
+            multiline
+            numberOfLines={2}
+            textAlignVertical="top"
+          />
 
           <Button
-            title={
-              isOnline
-                ? 'Proceed to AI Structural Triage'
-                : 'Save Report to Offline Queue'
-            }
+            title={isOnline ? 'Continue' : 'Save Offline'}
             variant={isOnline ? 'primary' : 'clay'}
             size="lg"
             disabled={!photoUri}
-            onPress={proceedToAITriage}
-            rightIcon={<ArrowRight size={16} color={isOnline ? COLORS.clay : COLORS.white} />}
+            onPress={handleContinue}
           />
-
-          {isOnline && photoUri ? (
-            <Button
-              title="Queue Offline Instead"
-              variant="stone"
-              size="sm"
-              onPress={saveToOfflineQueue}
-            />
-          ) : null}
         </Card>
       ) : null}
 
-      {/* ================= STEP 2: AI TRIAGE ================= */}
+      {/* ================= STEP 1: REVIEW ================= */}
       {currentStep === 1 ? (
-        <Card style={styles.stepCard}>
-          <View style={styles.stepHeader}>
-            <View style={styles.stepIconWrap}>
-              <Bot size={16} color={COLORS.clay} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.stepOverline}>STEP 2 OF 6</Text>
-              <Text style={styles.stepTitle}>Multimodal AI Defect Triage</Text>
-            </View>
-            <Badge label="Schema Enforced" variant="clay" />
-          </View>
-
+        <Card variant="white" style={styles.stepCard}>
           {isAnalyzing ? (
             <View style={styles.analyzingBox}>
               <ActivityIndicator size="large" color={COLORS.clay} />
-              <Text style={styles.analyzingTitle}>Analyzing Structural Defect...</Text>
-              <Text style={styles.analyzingSub}>
-                Classifying defect taxonomy, calculating severity score 1–4, and drafting civil engineering summary.
-              </Text>
+              <Text style={styles.analyzingTitle}>Analyzing photo...</Text>
             </View>
-          ) : aiRawResult ? (
+          ) : (
             <View style={styles.stepBody}>
-              <View style={styles.aiSuccessBar}>
-                <View style={styles.iconRow}>
-                  <CheckCircle2 size={16} color={COLORS.moss} />
-                  <Text style={styles.aiSuccessText}>AI Classification Complete</Text>
-                </View>
-                <Text style={styles.confidenceMono}>
-                  {((aiRawResult.confidence || 0.9) * 100).toFixed(0)}% Conf.
-                </Text>
-              </View>
-
-              <View style={styles.twoCol}>
-                <View style={styles.metricBox}>
-                  <Text style={styles.metricLabel}>DEFECT CATEGORY</Text>
-                  <Text style={styles.metricValue}>{aiRawResult.defect_category}</Text>
-                </View>
-                <View style={styles.metricBox}>
-                  <Text style={styles.metricLabel}>SEVERITY SCORE</Text>
-                  <View style={{ marginTop: 4 }}>
-                    <SeverityBadge severity={aiRawResult.severity} />
-                  </View>
-                </View>
-              </View>
-
-              <View style={styles.metricBox}>
-                <Text style={styles.metricLabel}>CIVIL ENGINEERING SUMMARY</Text>
-                <Text style={styles.summaryText}>{aiRawResult.technical_summary}</Text>
-                {aiRawResult.suggested_action ? (
-                  <Text style={[styles.bodyMuted, { marginTop: 6 }]}>
-                    <Text style={styles.boldText}>Prescribed Remedy: </Text>
-                    {aiRawResult.suggested_action}
-                  </Text>
-                ) : null}
-              </View>
-
-              {/* Vision Transformer Open-Vocabulary Detections */}
-              {aiRawResult.detections && aiRawResult.detections.length > 0 ? (
-                <View style={styles.detectionsBox}>
-                  <View style={styles.gpsHeader}>
-                    <Text style={styles.metricLabel}>VISION TRANSFORMER DETECTIONS</Text>
-                    <Badge
-                      label={aiRawResult.vision_model || aiRawResult.provider || 'vision'}
-                      variant="sage"
-                    />
-                  </View>
+              {/* Compact AI Detection Pills */}
+              {aiRawResult?.detections && aiRawResult.detections.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.detectionPillsRow}
+                >
                   {aiRawResult.detections.map((det, idx) => (
-                    <View key={`${det.label}-${idx}`} style={styles.detectionRow}>
-                      <View style={styles.flex}>
-                        <Text style={styles.detectionLabel}>
-                          {det.label.toUpperCase()} → {det.mapped_category}
-                        </Text>
-                        <Text style={styles.detectionMeta}>
-                          Confidence {(det.confidence * 100).toFixed(0)}% · Source: {det.source}
-                          {det.box
-                            ? ` · BBox [${Math.round(det.box.xmin)}, ${Math.round(
-                                det.box.ymin
-                              )}, ${Math.round(det.box.xmax)}, ${Math.round(det.box.ymax)}]`
-                            : ''}
-                        </Text>
-                      </View>
-                      <SeverityBadge severity={det.severity} />
+                    <View key={`${det.label}-${idx}`} style={styles.detectionPill}>
+                      <Text style={styles.detectionPillText}>
+                        {det.label} · {(det.confidence * 100).toFixed(0)}%
+                      </Text>
                     </View>
                   ))}
+                </ScrollView>
+              ) : null}
+
+              {/* Category */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Category</Text>
+                <View style={styles.categoryGrid}>
+                  {DEFECT_CATEGORIES.map((cat) => {
+                    const selected = verifiedCategory === cat;
+                    return (
+                      <Pressable
+                        key={cat}
+                        onPress={() => setVerifiedCategory(cat)}
+                        style={[styles.categoryChip, selected && styles.categoryChipActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.categoryChipText,
+                            selected && styles.categoryChipTextActive,
+                          ]}
+                        >
+                          {cat}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Severity */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Severity</Text>
+                <View style={styles.severityRow}>
+                  {[1, 2, 3, 4].map((lvl) => {
+                    const selected = verifiedSeverity === lvl;
+                    return (
+                      <Pressable
+                        key={lvl}
+                        onPress={() => {
+                          setVerifiedSeverity(lvl);
+                          setSlaDays(lvl >= 3 ? 14 : 30);
+                        }}
+                        style={[styles.sevBtn, selected && styles.sevBtnActive]}
+                      >
+                        <Text style={[styles.sevBtnText, selected && styles.sevBtnTextActive]}>
+                          S{lvl}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Summary */}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Summary</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  value={verifiedSummary}
+                  onChangeText={setVerifiedSummary}
+                  multiline
+                  numberOfLines={3}
+                  textAlignVertical="top"
+                />
+              </View>
+
+              {/* Compact Zone + SLA Strip */}
+              <View style={styles.zoneStrip}>
+                <View style={styles.zoneLeft}>
+                  <Building2 size={15} color={COLORS.moss} />
+                  <Text style={styles.zoneName} numberOfLines={1}>
+                    {shortZone}
+                  </Text>
+                </View>
+                <Badge label={`${slaDays}d SLA`} variant="clay" />
+              </View>
+
+              {/* Collapsible Notice Editor */}
+              <Pressable
+                onPress={() => setShowNoticeEditor((prev) => !prev)}
+                style={styles.noticeToggle}
+              >
+                <Text style={styles.noticeToggleText}>
+                  {showNoticeEditor ? 'Hide notice' : 'Edit notice'}
+                </Text>
+              </Pressable>
+
+              {showNoticeEditor ? (
+                <View style={styles.noticeEditorBox}>
+                  <View style={styles.noticeHeaderRow}>
+                    <Text style={styles.coordLabel}>
+                      To: {mappedAuthority?.email || DEFAULT_BBMP_AUTHORITY.email}
+                    </Text>
+                    {noticeCustomized ? (
+                      <Pressable
+                        onPress={() => {
+                          setNoticeCustomized(false);
+                          rebuildDynamicNotice();
+                        }}
+                      >
+                        <Text style={styles.editLinkText}>Reset</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <TextInput
+                    style={styles.input}
+                    value={emailSubject}
+                    onChangeText={(t) => {
+                      setEmailSubject(t);
+                      setNoticeCustomized(true);
+                    }}
+                    placeholder="Subject"
+                    placeholderTextColor={COLORS.sage}
+                  />
+                  <TextInput
+                    style={[styles.input, styles.emailBodyInput]}
+                    value={emailBody}
+                    onChangeText={(t) => {
+                      setEmailBody(t);
+                      setNoticeCustomized(true);
+                    }}
+                    multiline
+                    numberOfLines={6}
+                    textAlignVertical="top"
+                  />
                 </View>
               ) : null}
 
@@ -786,243 +882,10 @@ export default function ReportDefectScreen() {
                   style={{ flex: 1 }}
                 />
                 <Button
-                  title="Verify Assessment"
-                  variant="primary"
-                  onPress={() => setCurrentStep(2)}
-                  rightIcon={<ArrowRight size={15} color={COLORS.clay} />}
-                  style={{ flex: 2 }}
-                />
-              </View>
-            </View>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {/* ================= STEP 3: CITIZEN VERIFICATION GATE ================= */}
-      {currentStep === 2 ? (
-        <Card style={styles.stepCard}>
-          <View style={styles.stepHeader}>
-            <View style={styles.stepIconWrap}>
-              <Check size={16} color={COLORS.clay} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.stepOverline}>STEP 3 OF 6</Text>
-              <Text style={styles.stepTitle}>Citizen Verification Gate</Text>
-            </View>
-            <Badge label="Human in Loop" variant="moss" />
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Defect Category</Text>
-            <View style={styles.categoryGrid}>
-              {DEFECT_CATEGORIES.map((cat) => {
-                const selected = verifiedCategory === cat;
-                return (
-                  <Pressable
-                    key={cat}
-                    onPress={() => setVerifiedCategory(cat)}
-                    style={[styles.categoryChip, selected && styles.categoryChipActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.categoryChipText,
-                        selected && styles.categoryChipTextActive,
-                      ]}
-                    >
-                      {cat}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Severity Score (1 to 4)</Text>
-            <View style={styles.severityRow}>
-              {[1, 2, 3, 4].map((lvl) => {
-                const selected = verifiedSeverity === lvl;
-                return (
-                  <Pressable
-                    key={lvl}
-                    onPress={() => setVerifiedSeverity(lvl)}
-                    style={[styles.sevBtn, selected && styles.sevBtnActive]}
-                  >
-                    <Text style={[styles.sevBtnText, selected && styles.sevBtnTextActive]}>
-                      Level {lvl}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Verified Engineering Assessment</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              value={verifiedSummary}
-              onChangeText={setVerifiedSummary}
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-            />
-          </View>
-
-          <View style={styles.btnRow}>
-            <Button
-              title="Back"
-              variant="outline"
-              onPress={() => setCurrentStep(1)}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Confirm & Route Ward"
-              variant="primary"
-              onPress={proceedToRouting}
-              rightIcon={<ArrowRight size={15} color={COLORS.clay} />}
-              style={{ flex: 2 }}
-            />
-          </View>
-        </Card>
-      ) : null}
-
-      {/* ================= STEP 4: WARD ROUTING ================= */}
-      {currentStep === 3 ? (
-        <Card style={styles.stepCard}>
-          <View style={styles.stepHeader}>
-            <View style={styles.stepIconWrap}>
-              <Building2 size={16} color={COLORS.clay} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.stepOverline}>STEP 4 OF 6</Text>
-              <Text style={styles.stepTitle}>Deterministic GIS Ward Routing</Text>
-            </View>
-            <Badge label="PostGIS" variant="sage" />
-          </View>
-
-          <Text style={styles.bodyMuted}>
-            Coordinates{' '}
-            <Text style={styles.monoStrong}>
-              {gpsLocation.lat.toFixed(4)}° N, {gpsLocation.lng.toFixed(4)}° E
-            </Text>{' '}
-            matched to municipal ward polygon via PostGIS boundary evaluation.
-          </Text>
-
-          {mappedAuthority ? (
-            <View style={styles.wardCard}>
-              <View style={styles.wardTop}>
-                <View style={styles.flex}>
-                  <Text style={styles.wardEyebrow}>JURISDICTION DESK</Text>
-                  <Text style={styles.wardName}>{mappedAuthority.ward_name}</Text>
-                  <Text style={styles.wardDept}>{mappedAuthority.department_name}</Text>
-                </View>
-                <Badge label={`SLA: ${slaDays} Days`} variant="clay" />
-              </View>
-              <View style={styles.wardMeta}>
-                <Text style={styles.wardMetaLine}>
-                  Lead Officer: <Text style={styles.boldText}>{mappedAuthority.contact_name}</Text>
-                </Text>
-                <Text style={styles.wardMetaLine}>
-                  Dispatch Email: <Text style={styles.boldText}>{mappedAuthority.email}</Text>
-                </Text>
-                {mappedAuthority.phone ? (
-                  <Text style={styles.wardMetaLine}>
-                    Control Room: <Text style={styles.boldText}>{mappedAuthority.phone}</Text>
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-          ) : (
-            <View style={styles.wardCard}>
-              <Text style={styles.bodyMuted}>
-                Defaulting to Central Municipal Works Division (SLA: {slaDays} Days).
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.btnRow}>
-            <Button
-              title="Back"
-              variant="outline"
-              onPress={() => setCurrentStep(2)}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Draft Official Notice"
-              variant="primary"
-              onPress={proceedToEmailDraft}
-              rightIcon={<ArrowRight size={15} color={COLORS.clay} />}
-              style={{ flex: 2 }}
-            />
-          </View>
-        </Card>
-      ) : null}
-
-      {/* ================= STEP 5: NOTICE EMAIL ================= */}
-      {currentStep === 4 ? (
-        <Card style={styles.stepCard}>
-          <View style={styles.stepHeader}>
-            <View style={styles.stepIconWrap}>
-              <Mail size={16} color={COLORS.clay} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.stepOverline}>STEP 5 OF 6</Text>
-              <Text style={styles.stepTitle}>BBMP Municipal Notice Dispatch</Text>
-            </View>
-            <Badge label="BBMP Outbox" variant="clay" />
-          </View>
-
-          {isDraftingEmail ? (
-            <View style={styles.analyzingBox}>
-              <ActivityIndicator size="large" color={COLORS.clay} />
-              <Text style={styles.analyzingTitle}>Composing Formal Notice...</Text>
-            </View>
-          ) : (
-            <View style={styles.stepBody}>
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>RECIPIENT ADDRESS</Text>
-                <View style={styles.recipientBox}>
-                  <Text style={styles.monoStrong}>
-                    {mappedAuthority?.email || DEFAULT_BBMP_AUTHORITY.email}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>NOTICE SUBJECT</Text>
-                <TextInput
-                  style={styles.input}
-                  value={emailSubject}
-                  onChangeText={setEmailSubject}
-                />
-              </View>
-
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>NOTICE BODY</Text>
-                <TextInput
-                  style={[styles.input, styles.emailBodyInput]}
-                  value={emailBody}
-                  onChangeText={setEmailBody}
-                  multiline
-                  numberOfLines={8}
-                  textAlignVertical="top"
-                />
-              </View>
-
-              <View style={styles.btnRow}>
-                <Button
-                  title="Back"
-                  variant="outline"
-                  onPress={() => setCurrentStep(3)}
-                  style={{ flex: 1 }}
-                />
-                <Button
-                  title="Dispatch & Submit"
+                  title="Submit"
                   variant="primary"
                   loading={isSubmitting}
                   onPress={dispatchAndSubmit}
-                  leftIcon={<Send size={15} color={COLORS.clay} />}
                   style={{ flex: 2 }}
                 />
               </View>
@@ -1031,49 +894,44 @@ export default function ReportDefectScreen() {
         </Card>
       ) : null}
 
-      {/* ================= STEP 6: CONFIRMED ================= */}
-      {currentStep === 5 ? (
-        <Card style={styles.confirmCard}>
+      {/* ================= STEP 2: SENT ================= */}
+      {currentStep === 2 ? (
+        <Card variant="white" style={styles.confirmCard}>
           <View style={styles.confirmCircle}>
-            <CheckCircle2 size={34} color={COLORS.moss} />
+            <CheckCircle2 size={30} color={COLORS.moss} />
           </View>
-          <Badge label="Registered & Dispatched" variant="moss" />
-          <Text style={styles.confirmTitle}>Ticket Formally Registered</Text>
-          <Text style={styles.confirmRef}>Reference #{generatedTicketId.slice(0, 14)}</Text>
-          <Text style={styles.confirmDesc}>
-            Formal notice dispatched to {mappedAuthority?.ward_name || 'Ward Authority'} with a mandatory {slaDays}-day statutory SLA.
+          <Text style={styles.confirmTitle}>Report Sent</Text>
+          <Text style={styles.confirmRef}>
+            #{generatedTicketId.slice(0, 8).toUpperCase()}
           </Text>
 
           <View style={styles.summaryList}>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>Defect Category</Text>
+              <Text style={styles.summaryKey}>Category</Text>
               <Text style={styles.summaryVal}>
-                {verifiedCategory} (Level {verifiedSeverity})
+                {verifiedCategory} · S{verifiedSeverity}
               </Text>
             </View>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>Routed Officer</Text>
-              <Text style={styles.summaryVal}>
-                {mappedAuthority?.contact_name || 'Ward Officer'}
-              </Text>
+              <Text style={styles.summaryKey}>Zone</Text>
+              <Text style={styles.summaryVal}>{shortZone}</Text>
             </View>
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryKey}>SLA Deadline</Text>
-              <Text style={[styles.summaryVal, { color: COLORS.clay }]}>
-                {slaDays} Days Remaining
+              <Text style={styles.summaryKey}>SLA</Text>
+              <Text style={[styles.summaryVal, { color: COLORS.clayText }]}>
+                {slaDays} days
               </Text>
             </View>
           </View>
 
           <View style={styles.confirmActions}>
             <Button
-              title="View on Sanctuary Map"
+              title="View Map"
               variant="primary"
               onPress={() => router.push('/(tabs)/map')}
-              rightIcon={<ArrowRight size={15} color={COLORS.clay} />}
             />
             <Button
-              title="Report Another Defect"
+              title="New Report"
               variant="outline"
               onPress={resetWizard}
             />
@@ -1097,52 +955,56 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  iconRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   offlineBanner: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 12,
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: RADII.md,
-    backgroundColor: 'rgba(168, 72, 53, 0.12)',
+    backgroundColor: 'rgba(168, 72, 53, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(168, 72, 53, 0.3)',
+    borderColor: 'rgba(168, 72, 53, 0.25)',
   },
   offlineBannerText: {
     flex: 1,
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
     color: COLORS.dangerText,
-    lineHeight: 17,
   },
-  queueBanner: {
+  queueBannerCard: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    backgroundColor: 'rgba(197, 138, 102, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(197, 138, 102, 0.3)',
+    gap: 8,
+  },
+  queueBannerTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    padding: 12,
-    borderRadius: RADII.md,
-    backgroundColor: 'rgba(197, 138, 102, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(197, 138, 102, 0.35)',
   },
   queueBannerLeft: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   queueBannerTitle: {
-    fontFamily: FONT_FAMILIES.serif,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.bold,
+    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
-  queueBannerSub: {
+  queueItemsList: {
+    gap: 4,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(197, 138, 102, 0.25)',
+  },
+  queueItemCoords: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
     color: COLORS.clayText,
@@ -1151,11 +1013,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: RADII.md,
     backgroundColor: 'rgba(94, 111, 99, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(94, 111, 99, 0.3)',
+    borderColor: 'rgba(94, 111, 99, 0.25)',
   },
   successBannerText: {
     flex: 1,
@@ -1165,13 +1028,14 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 8,
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: RADII.md,
     backgroundColor: 'rgba(168, 72, 53, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(168, 72, 53, 0.3)',
+    borderColor: 'rgba(168, 72, 53, 0.25)',
   },
   errorBannerText: {
     flex: 1,
@@ -1180,75 +1044,27 @@ const styles = StyleSheet.create({
     color: COLORS.dangerText,
   },
   stepCard: {
-    gap: 16,
-  },
-  stepHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.linen,
-  },
-  stepIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.bark,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepOverline: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.moss,
-    letterSpacing: 1.2,
-  },
-  stepTitle: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  stepBody: {
+    padding: SPACING.base,
     gap: 14,
   },
   captureZone: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: COLORS.linen,
     borderRadius: RADII.lg,
     backgroundColor: COLORS.stone,
-    padding: 16,
+    height: 190,
     alignItems: 'center',
-  },
-  previewWrap: {
-    width: '100%',
-    alignItems: 'center',
-    gap: 8,
-  },
-  previewImage: {
-    width: '100%',
-    height: 210,
-    borderRadius: RADII.md,
-  },
-  replaceHint: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
-    color: COLORS.clay,
-  },
-  emptyCapture: {
-    alignItems: 'center',
-    paddingVertical: 14,
-    gap: 8,
+    justifyContent: 'center',
+    gap: 10,
   },
   cameraCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.linen,
+    width: 48,
+    height: 48,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1258,158 +1074,157 @@ const styles = StyleSheet.create({
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
-  captureSub: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.moss,
-    textAlign: 'center',
-  },
-  gpsBox: {
-    backgroundColor: COLORS.stone,
+  photoPreviewBox: {
+    position: 'relative',
     borderRadius: RADII.lg,
+    overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.linen,
-    padding: 12,
-    gap: 10,
   },
-  gpsHeader: {
+  previewImage: {
+    width: '100%',
+    height: 240,
+  },
+  retakePill: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.full,
+    backgroundColor: 'rgba(38, 48, 42, 0.82)',
   },
-  gpsTitle: {
+  retakeText: {
     fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
+    fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.stone,
+  },
+  locationStrip: {
+    backgroundColor: COLORS.stone,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    padding: 10,
+    gap: 10,
+  },
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addressValue: {
+    flex: 1,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
     color: COLORS.bark,
+    lineHeight: 16,
   },
   gpsRefreshBtn: {
-    width: 30,
-    height: 30,
+    width: 28,
+    height: 28,
     borderRadius: RADII.sm,
-    backgroundColor: COLORS.linen,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  editLinkBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  editLinkText: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.clayText,
   },
   coordInputs: {
     flexDirection: 'row',
     gap: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.linen,
   },
-  fieldGroup: {
-    gap: 6,
-  },
-  fieldLabel: {
-    fontFamily: FONT_FAMILIES.mono,
+  coordLabel: {
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.bold,
+    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
+    marginBottom: 4,
   },
   input: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.stone,
     borderWidth: 1,
     borderColor: COLORS.linen,
     borderRadius: RADII.md,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 9,
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.sm,
     color: COLORS.bark,
   },
   textArea: {
-    minHeight: 78,
+    minHeight: 74,
   },
   emailBodyInput: {
-    minHeight: 160,
+    minHeight: 120,
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    backgroundColor: COLORS.stone,
   },
   analyzingBox: {
-    paddingVertical: 36,
+    paddingVertical: 42,
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
   analyzingTitle: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  analyzingSub: {
     fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
+    fontSize: FONT_SIZES.sm,
+    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
-    textAlign: 'center',
-    lineHeight: 18,
   },
-  aiSuccessBar: {
+  stepBody: {
+    gap: 14,
+  },
+  detectionPillsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    borderRadius: RADII.md,
-    backgroundColor: 'rgba(94, 111, 99, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(94, 111, 99, 0.3)',
+    gap: 6,
   },
-  aiSuccessText: {
+  detectionPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.stone,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+  },
+  detectionPillText: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 10,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.moss,
+  },
+  fieldGroup: {
+    gap: 6,
+  },
+  fieldLabel: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.semibold,
-    color: COLORS.bark,
-  },
-  confidenceMono: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.moss,
-  },
-  twoCol: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  metricBox: {
-    flex: 1,
-    backgroundColor: COLORS.stone,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.linen,
-    padding: 12,
-    gap: 4,
-  },
-  metricLabel: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.moss,
-    letterSpacing: 0.9,
-  },
-  metricValue: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  summaryText: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.bark,
-    lineHeight: 19,
-  },
-  btnRow: {
-    flexDirection: 'row',
-    gap: 10,
   },
   categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 7,
   },
   categoryChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: RADII.md,
     backgroundColor: COLORS.stone,
     borderWidth: 1,
@@ -1422,11 +1237,12 @@ const styles = StyleSheet.create({
   categoryChipText: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
+    fontWeight: FONT_WEIGHTS.medium,
     color: COLORS.bark,
   },
   categoryChipTextActive: {
     color: COLORS.stone,
+    fontWeight: FONT_WEIGHTS.semibold,
   },
   severityRow: {
     flexDirection: 'row',
@@ -1434,7 +1250,7 @@ const styles = StyleSheet.create({
   },
   sevBtn: {
     flex: 1,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: RADII.md,
     backgroundColor: COLORS.stone,
     borderWidth: 1,
@@ -1454,116 +1270,91 @@ const styles = StyleSheet.create({
   sevBtnTextActive: {
     color: COLORS.stone,
   },
-  bodyMuted: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.moss,
-    lineHeight: 19,
-  },
-  monoStrong: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  wardCard: {
-    backgroundColor: COLORS.stone,
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.linen,
-    padding: 14,
-    gap: 10,
-  },
-  wardTop: {
+  zoneStrip: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+    backgroundColor: COLORS.stone,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  wardEyebrow: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.clay,
-    letterSpacing: 1.1,
+  zoneLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  wardName: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.lg,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-    marginTop: 2,
-  },
-  wardDept: {
+  zoneName: {
+    flex: 1,
     fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.moss,
-  },
-  wardMeta: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.linen,
-    paddingTop: 10,
-    gap: 4,
-  },
-  wardMetaLine: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.moss,
-  },
-  boldText: {
+    fontSize: FONT_SIZES.sm,
     fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
-  recipientBox: {
-    backgroundColor: COLORS.stone,
-    borderWidth: 1,
-    borderColor: COLORS.linen,
-    borderRadius: RADII.md,
-    padding: 11,
+  noticeToggle: {
+    alignSelf: 'flex-start',
+  },
+  noticeToggleText: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.moss,
+    textDecorationLine: 'underline',
+  },
+  noticeEditorBox: {
+    gap: 8,
+    paddingTop: 4,
+  },
+  noticeHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  btnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 2,
   },
   confirmCard: {
     alignItems: 'center',
-    paddingVertical: 28,
+    paddingVertical: 30,
     gap: 12,
   },
   confirmCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     backgroundColor: 'rgba(94, 111, 99, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(94, 111, 99, 0.3)',
+    borderColor: 'rgba(94, 111, 99, 0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmTitle: {
     fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES['2xl'],
+    fontSize: FONT_SIZES.xl,
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
-    textAlign: 'center',
   },
   confirmRef: {
     fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.sm,
+    fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.clay,
-  },
-  confirmDesc: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.moss,
-    textAlign: 'center',
-    lineHeight: 19,
+    color: COLORS.clayText,
   },
   summaryList: {
     width: '100%',
     backgroundColor: COLORS.stone,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.linen,
-    padding: 14,
-    gap: 10,
+    padding: 12,
+    gap: 8,
     marginTop: 4,
   },
   summaryRow: {
@@ -1579,88 +1370,12 @@ const styles = StyleSheet.create({
   summaryVal: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
+    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   confirmActions: {
     width: '100%',
     gap: 10,
     marginTop: 6,
-  },
-  queueBannerCard: {
-    padding: 12,
-    borderRadius: RADII.md,
-    backgroundColor: 'rgba(197, 138, 102, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(197, 138, 102, 0.35)',
-    gap: 10,
-  },
-  queueBannerTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  queueItemsList: {
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(197, 138, 102, 0.28)',
-    paddingTop: 8,
-    gap: 6,
-  },
-  queueItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  queueItemCoords: {
-    flex: 1,
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 10,
-    color: COLORS.bark,
-  },
-  addressRow: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.linen,
-    paddingTop: 8,
-    gap: 2,
-  },
-  addressValue: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.medium,
-    color: COLORS.bark,
-    lineHeight: 17,
-  },
-  detectionsBox: {
-    backgroundColor: COLORS.stone,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    borderColor: COLORS.linen,
-    padding: 12,
-    gap: 8,
-  },
-  detectionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: COLORS.white,
-    borderRadius: RADII.sm,
-    borderWidth: 1,
-    borderColor: COLORS.linen,
-    padding: 10,
-  },
-  detectionLabel: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 10,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  detectionMeta: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    color: COLORS.moss,
-    marginTop: 2,
   },
 });

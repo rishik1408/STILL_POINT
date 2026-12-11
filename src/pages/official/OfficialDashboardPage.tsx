@@ -87,7 +87,7 @@ export function OfficialDashboardPage() {
             assets: assetsRef.current,
             authorities: authoritiesRef.current,
           });
-          setStats(computeStatsFromIssues(nextIssues, assetsRef.current.length || 8));
+          setStats(computeStatsFromIssues(nextIssues, assetsRef.current.length || 16));
 
           if (payload.eventType === 'INSERT' && affectedIssue) {
             const zoneLabel =
@@ -106,7 +106,7 @@ export function OfficialDashboardPage() {
       onEnrichedIssue: (fullIssue) => {
         setIssues((prev) => {
           const nextIssues = prev.map((item) => (item.id === fullIssue.id ? fullIssue : item));
-          setStats(computeStatsFromIssues(nextIssues, assetsRef.current.length || 8));
+          setStats(computeStatsFromIssues(nextIssues, assetsRef.current.length || 16));
           return nextIssues;
         });
       },
@@ -133,7 +133,7 @@ export function OfficialDashboardPage() {
         const nextIssues = prev.map((i) =>
           i.id === issueId ? { ...i, status: newStatus, updated_at: new Date().toISOString() } : i
         );
-        setStats(computeStatsFromIssues(nextIssues, assets.length || 8));
+        setStats(computeStatsFromIssues(nextIssues, assets.length || 16));
         return nextIssues;
       });
     } catch (err) {

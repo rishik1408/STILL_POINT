@@ -1,8 +1,7 @@
 // ============================================================
 // STILL POINT Mobile Authentication Screen
-// Connected to Supabase Auth with expo-secure-store persistence.
-// Strictly blocks 'official' role accounts and directs them to
-// the STILL POINT desktop web portal.
+// Clean, minimalist Citizen entry backed by Supabase Auth + expo-secure-store.
+// Strictly blocks 'official' accounts with an inline notice.
 // ============================================================
 
 import React, { useState } from 'react';
@@ -20,12 +19,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   AlertCircle,
-  ArrowRight,
   CheckCircle2,
-  Compass,
   Lock,
   Mail,
-  Monitor,
   ShieldAlert,
   User,
 } from 'lucide-react-native';
@@ -67,22 +63,22 @@ export default function LoginScreen() {
     clearOfficialBlockNotice();
 
     if (!email.trim() || !password.trim()) {
-      setErrorMsg('Please enter both your email address and password.');
+      setErrorMsg('Enter email and password.');
       return;
     }
 
     if (!email.trim().includes('@')) {
-      setErrorMsg('Please enter a valid email address.');
+      setErrorMsg('Enter a valid email.');
       return;
     }
 
     if (mode === 'signup') {
       if (!fullName.trim()) {
-        setErrorMsg('Please enter your full name to create a Citizen account.');
+        setErrorMsg('Enter your name.');
         return;
       }
       if (password.length < 6) {
-        setErrorMsg('Password must be at least 6 characters long.');
+        setErrorMsg('Password must be 6+ characters.');
         return;
       }
     }
@@ -92,7 +88,6 @@ export default function LoginScreen() {
       if (mode === 'signin') {
         const res = await signInWithPassword(email, password);
         if (res.blockedOfficial) {
-          // Official role guard notice is rendered automatically from AuthContext
           return;
         }
         if (res.error) {
@@ -107,9 +102,7 @@ export default function LoginScreen() {
           return;
         }
         if (res.needsConfirmation) {
-          setSuccessMsg(
-            'Citizen account registered. Please verify your email inbox to complete sign-in.'
-          );
+          setSuccessMsg('Account created. Check your email to verify.');
           setMode('signin');
           return;
         }
@@ -131,42 +124,16 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Top Architectural Brand Header (mirrors left column of src/app/login/page.tsx) */}
-          <View style={styles.heroBanner}>
-            <View style={styles.heroTopRow}>
-              <StillPointLogo
-                size="md"
-                variant="portal"
-                color={COLORS.stone}
-                irisColor={COLORS.clay}
-                showWordmark
-                subtitle="CITIZEN MOBILE"
-                wordmarkColor={COLORS.stone}
-                subtitleColor={COLORS.sage}
-              />
-              <View style={styles.pillDark}>
-                <View style={styles.pillDot} />
-                <Text style={styles.pillText}>PIAMS</Text>
-              </View>
-            </View>
-
-            <Text style={styles.heroTitle}>
-              Order & Stillness in Urban Stewardship.
-            </Text>
-            <Text style={styles.heroSubtitle}>
-              Capture infrastructure defects in the field with GPS coordinates, verify AI triage,
-              track municipal ward routing, and audit completed repairs.
-            </Text>
-
-            <View style={styles.heroFeatureCard}>
-              <Compass size={16} color={COLORS.clay} />
-              <View style={styles.flex}>
-                <Text style={styles.heroFeatureTitle}>PUBLIC CITIZEN EDITION</Text>
-                <Text style={styles.heroFeatureDesc}>
-                  Offline-ready camera reporting, GIS asset ledger, and before/after AI resolution audits.
-                </Text>
-              </View>
-            </View>
+          {/* Open-Canvas Brand Header */}
+          <View style={styles.brandHeader}>
+            <StillPointLogo
+              size="lg"
+              variant="portal"
+              color={COLORS.bark}
+              irisColor={COLORS.clay}
+            />
+            <Text style={styles.brandWordmark}>STILL POINT</Text>
+            <Text style={styles.brandCaption}>Citizen Portal</Text>
           </View>
 
           {/* Official Role Guard Block Notice */}
@@ -174,25 +141,15 @@ export default function LoginScreen() {
             <View style={styles.officialBlockCard}>
               <View style={styles.officialBlockHeader}>
                 <View style={styles.officialIconBox}>
-                  <ShieldAlert size={20} color={COLORS.stone} />
+                  <ShieldAlert size={18} color={COLORS.stone} />
                 </View>
-                <View style={styles.flex}>
-                  <Text style={styles.officialEyebrow}>ACCESS RESTRICTED — OFFICIAL ROLE</Text>
-                  <Text style={styles.officialTitle}>{officialBlockNotice.title}</Text>
-                </View>
+                <Text style={styles.officialTitle}>{officialBlockNotice.title}</Text>
               </View>
 
               <Text style={styles.officialMessage}>{officialBlockNotice.message}</Text>
 
-              <View style={styles.desktopHintBox}>
-                <Monitor size={15} color={COLORS.clay} />
-                <Text style={styles.desktopHintText}>
-                  Sign in at the STILL POINT desktop web portal to access the Officials Operator Dashboard (/official).
-                </Text>
-              </View>
-
               <Button
-                title="Dismiss & Sign In as Citizen"
+                title="Dismiss"
                 variant="outline"
                 size="sm"
                 onPress={clearOfficialBlockNotice}
@@ -201,32 +158,28 @@ export default function LoginScreen() {
             </View>
           ) : null}
 
-          {/* Environment notice when .env is not populated yet */}
           {!supabaseReady ? (
             <View style={styles.envNotice}>
-              <AlertCircle size={15} color={COLORS.clayText} />
-              <Text style={styles.envNoticeText}>
-                Configure EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in mobile/.env to authenticate with your Supabase project.
-              </Text>
+              <AlertCircle size={14} color={COLORS.clayText} />
+              <Text style={styles.envNoticeText}>Supabase env not configured.</Text>
             </View>
           ) : null}
 
-          {/* Auth Form Card */}
-          <Card style={styles.formCard}>
-            {/* Mode Tabs */}
-            <View style={styles.tabBar}>
+          {/* Clean White Auth Card */}
+          <Card variant="white" style={styles.formCard}>
+            <View style={styles.segmentWrap}>
               <Pressable
                 onPress={() => {
                   setMode('signin');
                   setErrorMsg(null);
                   setSuccessMsg(null);
                 }}
-                style={[styles.tabItem, mode === 'signin' && styles.tabItemActive]}
+                style={[styles.segmentBtn, mode === 'signin' && styles.segmentBtnActive]}
               >
                 <Text
-                  style={[styles.tabText, mode === 'signin' && styles.tabTextActive]}
+                  style={[styles.segmentText, mode === 'signin' && styles.segmentTextActive]}
                 >
-                  Sign In to Account
+                  Sign In
                 </Text>
               </Pressable>
 
@@ -236,45 +189,39 @@ export default function LoginScreen() {
                   setErrorMsg(null);
                   setSuccessMsg(null);
                 }}
-                style={[styles.tabItem, mode === 'signup' && styles.tabItemActive]}
+                style={[styles.segmentBtn, mode === 'signup' && styles.segmentBtnActive]}
               >
                 <Text
-                  style={[styles.tabText, mode === 'signup' && styles.tabTextActive]}
+                  style={[styles.segmentText, mode === 'signup' && styles.segmentTextActive]}
                 >
-                  Create Citizen Account
+                  Sign Up
                 </Text>
               </Pressable>
             </View>
 
-            {/* Error Banner */}
             {errorMsg ? (
               <View style={styles.errorBox}>
-                <AlertCircle size={16} color={COLORS.danger} />
-                <Text style={styles.errorText}>
-                  <Text style={styles.errorBold}>Authentication Notice: </Text>
-                  {errorMsg}
-                </Text>
+                <AlertCircle size={15} color={COLORS.danger} />
+                <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
             ) : null}
 
-            {/* Success Banner */}
             {successMsg ? (
               <View style={styles.successBox}>
-                <CheckCircle2 size={16} color={COLORS.moss} />
+                <CheckCircle2 size={15} color={COLORS.moss} />
                 <Text style={styles.successText}>{successMsg}</Text>
               </View>
             ) : null}
 
-            {/* Inputs */}
             <View style={styles.fields}>
               {mode === 'signup' ? (
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Full Name</Text>
+                  <Text style={styles.inputLabel}>Name</Text>
                   <View style={styles.inputRow}>
                     <User size={16} color={COLORS.moss} />
                     <TextInput
                       style={styles.textInput}
-                      placeholder="e.g. Aditi Verma"
+                      placeholder="Your name"
                       placeholderTextColor={COLORS.sage}
                       value={fullName}
                       onChangeText={setFullName}
@@ -285,12 +232,12 @@ export default function LoginScreen() {
               ) : null}
 
               <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Email Address</Text>
+                <Text style={styles.inputLabel}>Email</Text>
                 <View style={styles.inputRow}>
                   <Mail size={16} color={COLORS.moss} />
                   <TextInput
                     style={styles.textInput}
-                    placeholder="name@domain.com"
+                    placeholder="you@example.com"
                     placeholderTextColor={COLORS.sage}
                     value={email}
                     onChangeText={setEmail}
@@ -318,25 +265,15 @@ export default function LoginScreen() {
               </View>
 
               <Button
-                title={
-                  mode === 'signin'
-                    ? 'Sign In to STILL POINT'
-                    : 'Register Citizen Account'
-                }
+                title={mode === 'signin' ? 'Sign In' : 'Create Account'}
                 variant="primary"
                 size="lg"
                 loading={submitting}
                 onPress={handleSubmit}
-                rightIcon={<ArrowRight size={17} color={COLORS.clay} />}
                 style={styles.submitBtn}
               />
             </View>
           </Card>
-
-          {/* Footer Note */}
-          <Text style={styles.footerNote}>
-            Municipal ward officials must use the STILL POINT desktop web portal. Sessions are encrypted locally via Android Keystore.
-          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -352,118 +289,56 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: SPACING.base,
-    gap: SPACING.base,
-    paddingBottom: SPACING['2xl'],
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: SPACING.xl,
+    gap: SPACING.lg,
   },
-  heroBanner: {
-    backgroundColor: COLORS.bark,
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    borderColor: COLORS.barkLight,
-    padding: SPACING.lg,
-    gap: 14,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  pillDark: {
-    flexDirection: 'row',
+  brandHeader: {
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADII.full,
-    backgroundColor: COLORS.barkLight,
-    borderWidth: 1,
-    borderColor: COLORS.barkBorder,
+    marginBottom: 4,
   },
-  pillDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.clay,
-  },
-  pillText: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xxs,
-    color: COLORS.clay,
-    letterSpacing: 1.4,
-    fontWeight: FONT_WEIGHTS.bold,
-  },
-  heroTitle: {
+  brandWordmark: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES['2xl'],
     fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.stone,
-    lineHeight: 30,
+    color: COLORS.bark,
+    letterSpacing: 3.5,
+    marginTop: 6,
   },
-  heroSubtitle: {
+  brandCaption: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.sm,
-    color: COLORS.sage,
-    lineHeight: 19,
-  },
-  heroFeatureCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 12,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.barkDark,
-    borderWidth: 1,
-    borderColor: COLORS.barkLight,
-  },
-  heroFeatureTitle: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.stone,
-    letterSpacing: 0.8,
-  },
-  heroFeatureDesc: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.sage,
-    marginTop: 2,
-    lineHeight: 16,
+    color: COLORS.moss,
   },
   officialBlockCard: {
     backgroundColor: 'rgba(168, 72, 53, 0.08)',
     borderRadius: RADII.lg,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: COLORS.danger,
     padding: SPACING.base,
-    gap: 12,
+    gap: 10,
   },
   officialBlockHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   officialIconBox: {
-    width: 40,
-    height: 40,
+    width: 32,
+    height: 32,
     borderRadius: RADII.md,
     backgroundColor: COLORS.danger,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  officialEyebrow: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.danger,
-    letterSpacing: 1.2,
-  },
   officialTitle: {
+    flex: 1,
     fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.base,
+    fontSize: FONT_SIZES.md,
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.dangerText,
-    marginTop: 2,
   },
   officialMessage: {
     fontFamily: FONT_FAMILIES.sans,
@@ -471,104 +346,91 @@ const styles = StyleSheet.create({
     color: COLORS.bark,
     lineHeight: 19,
   },
-  desktopHintBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: RADII.md,
-    backgroundColor: COLORS.bark,
-  },
-  desktopHintText: {
-    flex: 1,
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.stone,
-    lineHeight: 16,
-  },
   dismissBtn: {
     borderColor: COLORS.danger,
   },
   envNotice: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 8,
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderRadius: RADII.md,
-    backgroundColor: 'rgba(197, 138, 102, 0.16)',
+    backgroundColor: 'rgba(197, 138, 102, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(197, 138, 102, 0.35)',
+    borderColor: 'rgba(197, 138, 102, 0.3)',
   },
   envNoticeText: {
     flex: 1,
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
     color: COLORS.clayText,
-    lineHeight: 17,
   },
   formCard: {
     padding: SPACING.lg,
-    gap: 16,
-  },
-  tabBar: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.linen,
     gap: 18,
   },
-  tabItem: {
-    paddingBottom: 10,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+  segmentWrap: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.stone,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    padding: 3,
+    gap: 4,
   },
-  tabItemActive: {
-    borderBottomColor: COLORS.bark,
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
   },
-  tabText: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.sage,
+  segmentBtnActive: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
   },
-  tabTextActive: {
+  segmentText: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.sm,
+    fontWeight: FONT_WEIGHTS.medium,
+    color: COLORS.moss,
+  },
+  segmentTextActive: {
     color: COLORS.bark,
+    fontWeight: FONT_WEIGHTS.semibold,
   },
   errorBox: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 8,
-    padding: 12,
+    padding: 11,
     borderRadius: RADII.md,
     backgroundColor: 'rgba(168, 72, 53, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(168, 72, 53, 0.3)',
+    borderColor: 'rgba(168, 72, 53, 0.25)',
   },
   errorText: {
     flex: 1,
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.sm,
     color: COLORS.dangerText,
-    lineHeight: 18,
-  },
-  errorBold: {
-    fontWeight: FONT_WEIGHTS.bold,
   },
   successBox: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 8,
-    padding: 12,
+    padding: 11,
     borderRadius: RADII.md,
     backgroundColor: 'rgba(94, 111, 99, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(94, 111, 99, 0.3)',
+    borderColor: 'rgba(94, 111, 99, 0.25)',
   },
   successText: {
     flex: 1,
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.sm,
     color: COLORS.bark,
-    lineHeight: 18,
   },
   fields: {
     gap: 14,
@@ -578,19 +440,19 @@ const styles = StyleSheet.create({
   },
   inputLabel: {
     fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
+    fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.semibold,
-    color: COLORS.bark,
+    color: COLORS.moss,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.stone,
     borderWidth: 1,
     borderColor: COLORS.linen,
     borderRadius: RADII.md,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     height: 46,
   },
   textInput: {
@@ -600,14 +462,6 @@ const styles = StyleSheet.create({
     color: COLORS.bark,
   },
   submitBtn: {
-    marginTop: 6,
-  },
-  footerNote: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.moss,
-    textAlign: 'center',
-    lineHeight: 18,
-    paddingHorizontal: 12,
+    marginTop: 4,
   },
 });

@@ -1,6 +1,6 @@
 // ============================================================
 // STILL POINT Mobile Asset & Issue Detail Bottom Sheet
-// Mirrors src/components/map/AssetDetailSlideOver.tsx
+// Minimalist presentation of issue photos, summary, Zone/SLA, and timeline
 // ============================================================
 
 import React from 'react';
@@ -13,17 +13,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import {
-  Building2,
-  CheckCircle2,
-  Clock,
-  FileText,
-  History,
-  MapPin,
-  X,
-} from 'lucide-react-native';
+import { MapPin, X } from 'lucide-react-native';
 import { Button, SeverityBadge, StatusBadge } from '@/components/ui';
-import { formatDate, formatDateTime, getSLAStatus } from '@/lib/utils';
+import { resolveImageSource } from '@/lib/bengaluru-images';
+import { formatDateTime, getSLAStatus } from '@/lib/utils';
 import {
   COLORS,
   FONT_FAMILIES,
@@ -55,6 +48,12 @@ export function AssetDetailSheet({
   const slaInfo = issue ? getSLAStatus(issue.sla_due_at) : null;
   const lat = issue?.lat ?? currentAsset?.lat;
   const lng = issue?.lng ?? currentAsset?.lng;
+  const activeAuthority = issue?.authority || currentAsset?.authority;
+  const shortZone = activeAuthority?.ward_name?.split('(')[0]?.trim() || 'Bengaluru';
+  const summaryText =
+    issue?.human_final_json?.technical_summary ||
+    issue?.ai_raw_json?.technical_summary ||
+    '';
 
   return (
     <Modal
@@ -66,18 +65,14 @@ export function AssetDetailSheet({
       <View style={styles.backdrop}>
         <Pressable style={styles.backdropTap} onPress={onClose} />
         <View style={styles.sheet}>
-          {/* Drag Handle */}
           <View style={styles.handleRow}>
             <View style={styles.handleBar} />
           </View>
 
-          {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerMeta}>
               <Text style={styles.idText}>
-                {issue
-                  ? `TICKET #${issue.id.slice(0, 8).toUpperCase()}`
-                  : `ASSET #${currentAsset?.id.slice(0, 8).toUpperCase()}`}
+                #{(issue?.id || currentAsset?.id || '').slice(0, 8).toUpperCase()}
               </Text>
               {issue ? <StatusBadge status={issue.status} /> : null}
             </View>
@@ -86,203 +81,124 @@ export function AssetDetailSheet({
               style={styles.closeBtn}
               accessibilityLabel="Close details"
             >
-              <X size={20} color={COLORS.moss} />
+              <X size={18} color={COLORS.moss} />
             </Pressable>
           </View>
 
-          {/* Scrollable Body */}
           <ScrollView
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
-            {/* Field Evidence Photography */}
             {issue?.media && issue.media.length > 0 ? (
-              <View style={styles.section}>
-                <Text style={styles.sectionLabel}>FIELD EVIDENCE PHOTOGRAPHY</Text>
-                <View style={styles.photoGrid}>
-                  {issue.media.map((m) => (
+              <View style={styles.photoGrid}>
+                {issue.media.map((m) => {
+                  const src = resolveImageSource(m.file_url);
+                  if (!src) return null;
+                  return (
                     <View key={m.id} style={styles.photoBox}>
                       <Image
-                        source={{ uri: m.file_url }}
+                        source={src}
                         style={styles.photoImg}
                         resizeMode="cover"
                       />
                       <View style={styles.stageTag}>
-                        <Text style={styles.stageTagText}>{m.stage.toUpperCase()}</Text>
+                        <Text style={styles.stageTagText}>
+                          {m.stage.charAt(0).toUpperCase() + m.stage.slice(1)}
+                        </Text>
                       </View>
                     </View>
-                  ))}
-                </View>
+                  );
+                })}
+              </View>
+            ) : currentAsset?.photo_url && resolveImageSource(currentAsset.photo_url) ? (
+              <View style={styles.assetBannerBox}>
+                <Image
+                  source={resolveImageSource(currentAsset.photo_url)!}
+                  style={styles.photoImg}
+                  resizeMode="cover"
+                />
               </View>
             ) : null}
 
-            {/* Title, Severity, Coordinates */}
             <View style={styles.section}>
               <View style={styles.badgeRow}>
-                {issue ? <SeverityBadge severity={issue.severity} /> : null}
+                {issue ? <SeverityBadge severity={issue.severity} compact /> : null}
                 <Text style={styles.categoryTag}>
                   {issue
                     ? issue.category
-                    : (currentAsset?.asset_type || '').replace('_', ' ').toUpperCase()}
+                    : (currentAsset?.asset_type || '').replace('_', ' ')}
                 </Text>
               </View>
               <Text style={styles.mainTitle}>
-                {currentAsset?.name || issue?.category || 'Municipal Infrastructure Asset'}
+                {currentAsset?.name || issue?.category || 'Municipal Asset'}
               </Text>
               {lat !== undefined && lng !== undefined ? (
                 <View style={styles.coordRow}>
-                  <MapPin size={14} color={COLORS.clay} />
+                  <MapPin size={13} color={COLORS.clay} />
                   <Text style={styles.coordText}>
-                    {lat.toFixed(4)}° N, {lng.toFixed(4)}° E
+                    {lat.toFixed(4)}, {lng.toFixed(4)}
                   </Text>
                 </View>
               ) : null}
             </View>
 
-            {/* Condition Score for Asset */}
-            {currentAsset ? (
-              <View style={styles.infoBox}>
-                <View style={styles.infoRowBetween}>
-                  <Text style={styles.infoTitle}>Asset Structural Condition</Text>
-                  <Text style={styles.monoStrong}>{currentAsset.condition_score} / 100</Text>
-                </View>
-                <View style={styles.progressTrack}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        width: `${Math.min(100, Math.max(0, currentAsset.condition_score))}%`,
-                        backgroundColor:
-                          currentAsset.condition_score > 70
-                            ? COLORS.moss
-                            : currentAsset.condition_score > 40
-                              ? COLORS.clay
-                              : COLORS.danger,
-                      },
-                    ]}
-                  />
-                </View>
-              </View>
-            ) : null}
-
-            {/* Engineering Assessment */}
-            {issue ? (
-              <View style={styles.infoBox}>
-                <View style={styles.infoRowBetween}>
-                  <View style={styles.iconTitleRow}>
-                    <FileText size={14} color={COLORS.moss} />
-                    <Text style={styles.infoTitle}>Engineering Assessment</Text>
-                  </View>
-                  <Text style={styles.confidenceText}>
-                    Confidence:{' '}
-                    {(
-                      (issue.human_final_json?.confidence ||
-                        issue.ai_raw_json?.confidence ||
-                        0.9) * 100
-                    ).toFixed(0)}
-                    %
-                  </Text>
-                </View>
-                <Text style={styles.bodyText}>
-                  {issue.human_final_json?.technical_summary ||
-                    issue.ai_raw_json?.technical_summary ||
-                    'Assessment pending on-site evaluation.'}
-                </Text>
+            {issue && summaryText ? (
+              <View style={styles.summaryBox}>
+                <Text style={styles.bodyText}>{summaryText}</Text>
                 {issue.human_final_json?.user_note ? (
-                  <View style={styles.noteBox}>
-                    <Text style={styles.noteText}>
-                      <Text style={styles.noteBold}>Citizen Note: </Text>
-                      {issue.human_final_json.user_note}
-                    </Text>
-                  </View>
+                  <Text style={styles.noteText}>
+                    “{issue.human_final_json.user_note}”
+                  </Text>
                 ) : null}
               </View>
             ) : null}
 
-            {/* SLA Status */}
-            {issue && slaInfo ? (
+            {/* Compact 2-Column Metadata Row */}
+            <View style={styles.metaGrid}>
+              <View style={styles.metaCell}>
+                <Text style={styles.metaCellLabel}>Zone</Text>
+                <Text style={styles.metaCellValue} numberOfLines={2}>
+                  {shortZone}
+                </Text>
+              </View>
+
               <View
                 style={[
-                  styles.slaCard,
-                  slaInfo.isBreached ? styles.slaCardBreached : styles.slaCardNormal,
+                  styles.metaCell,
+                  slaInfo?.isBreached ? styles.metaCellBreached : undefined,
                 ]}
               >
-                <View style={styles.iconTitleRow}>
-                  <Clock
-                    size={18}
-                    color={slaInfo.isBreached ? COLORS.danger : COLORS.moss}
-                  />
-                  <View>
-                    <Text
-                      style={[
-                        styles.slaTitle,
-                        slaInfo.isBreached ? { color: COLORS.dangerText } : undefined,
-                      ]}
-                    >
-                      Municipal SLA Deadline
-                    </Text>
-                    <Text style={styles.slaDate}>
-                      {formatDate(issue.sla_due_at || '')}
-                    </Text>
-                  </View>
-                </View>
-                <View
+                <Text style={styles.metaCellLabel}>
+                  {issue && slaInfo ? 'SLA' : 'Condition'}
+                </Text>
+                <Text
                   style={[
-                    styles.slaPill,
-                    slaInfo.isBreached ? styles.slaPillBreached : styles.slaPillNormal,
+                    styles.metaCellValue,
+                    slaInfo?.isBreached ? { color: COLORS.dangerText } : undefined,
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.slaPillText,
-                      slaInfo.isBreached ? { color: COLORS.dangerText } : undefined,
-                    ]}
-                  >
-                    {slaInfo.label}
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-
-            {/* Mapped Municipal Authority */}
-            {(issue?.authority || currentAsset?.authority) ? (
-              <View style={styles.infoBox}>
-                <View style={styles.iconTitleRow}>
-                  <Building2 size={14} color={COLORS.moss} />
-                  <Text style={styles.infoTitle}>Mapped Municipal Ward</Text>
-                </View>
-                <Text style={styles.wardName}>
-                  {(issue?.authority || currentAsset?.authority)?.ward_name}
-                </Text>
-                <Text style={styles.wardSub}>
-                  {(issue?.authority || currentAsset?.authority)?.department_name}
-                </Text>
-                <Text style={styles.wardSub}>
-                  Official: {(issue?.authority || currentAsset?.authority)?.contact_name}
-                </Text>
-                <Text style={styles.wardEmail}>
-                  {(issue?.authority || currentAsset?.authority)?.email}
+                  {issue && slaInfo
+                    ? slaInfo.label
+                    : `${currentAsset?.condition_score ?? 100}/100`}
                 </Text>
               </View>
-            ) : null}
+            </View>
 
-            {/* Chronological Audit Trail */}
+            {/* Minimal Activity Timeline */}
             {issue ? (
               <View style={styles.section}>
-                <View style={styles.iconTitleRow}>
-                  <History size={14} color={COLORS.sage} />
-                  <Text style={styles.sectionLabel}>CHRONOLOGICAL AUDIT TRAIL</Text>
-                </View>
-
+                <Text style={styles.sectionLabel}>Activity</Text>
                 <View style={styles.timeline}>
                   <View style={styles.timelineItem}>
                     <View style={[styles.timelineDot, { backgroundColor: COLORS.bark }]} />
                     <View style={styles.timelineBody}>
-                      <Text style={styles.timelineTitle}>Defect Reported by Citizen</Text>
-                      <Text style={styles.timelineDate}>
-                        {formatDateTime(issue.created_at)}
-                      </Text>
+                      <View style={styles.timelineRow}>
+                        <Text style={styles.timelineTitle}>Reported</Text>
+                        <Text style={styles.timelineDate}>
+                          {formatDateTime(issue.created_at)}
+                        </Text>
+                      </View>
                     </View>
                   </View>
 
@@ -302,20 +218,16 @@ export function AssetDetailSheet({
                         ]}
                       />
                       <View style={styles.timelineBody}>
-                        <Text style={styles.timelineTitle}>Status: {u.new_status}</Text>
+                        <View style={styles.timelineRow}>
+                          <Text style={styles.timelineTitle}>{u.new_status}</Text>
+                          <Text style={styles.timelineDate}>
+                            {formatDateTime(u.created_at)}
+                          </Text>
+                        </View>
                         {u.notes ? <Text style={styles.timelineNotes}>{u.notes}</Text> : null}
                         {u.audit_verdict ? (
-                          <View style={styles.auditPill}>
-                            <CheckCircle2 size={12} color={COLORS.moss} />
-                            <Text style={styles.auditPillText}>
-                              AI Audit: {u.audit_verdict} (
-                              {((u.audit_confidence || 0.95) * 100).toFixed(0)}%)
-                            </Text>
-                          </View>
+                          <Text style={styles.auditInline}>Audit: {u.audit_verdict}</Text>
                         ) : null}
-                        <Text style={styles.timelineDate}>
-                          {formatDateTime(u.created_at)}
-                        </Text>
                       </View>
                     </View>
                   ))}
@@ -324,28 +236,19 @@ export function AssetDetailSheet({
             ) : null}
           </ScrollView>
 
-          {/* Footer Actions */}
-          <View style={styles.footer}>
-            {onReportNearby ? (
+          {onReportNearby ? (
+            <View style={styles.footer}>
               <Button
-                title="Report Nearby Defect"
-                variant="outline"
-                size="sm"
+                title="Report Nearby"
+                variant="primary"
+                size="md"
                 onPress={() => {
                   onClose();
                   onReportNearby();
                 }}
-                style={styles.footerBtn}
               />
-            ) : null}
-            <Button
-              title="Close Panel"
-              variant="primary"
-              size="sm"
-              onPress={onClose}
-              style={styles.footerBtn}
-            />
-          </View>
+            </View>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -355,17 +258,17 @@ export function AssetDetailSheet({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(38, 48, 42, 0.5)',
+    backgroundColor: 'rgba(38, 48, 42, 0.45)',
     justifyContent: 'flex-end',
   },
   backdropTap: {
     flex: 1,
   },
   sheet: {
-    maxHeight: '84%',
+    maxHeight: '82%',
     backgroundColor: COLORS.stone,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     borderTopWidth: 1,
     borderColor: COLORS.linen,
     overflow: 'hidden',
@@ -373,11 +276,11 @@ const styles = StyleSheet.create({
   handleRow: {
     alignItems: 'center',
     paddingTop: 10,
-    paddingBottom: 4,
-    backgroundColor: COLORS.card,
+    paddingBottom: 2,
+    backgroundColor: COLORS.white,
   },
   handleBar: {
-    width: 40,
+    width: 36,
     height: 4,
     borderRadius: 2,
     backgroundColor: COLORS.linen,
@@ -387,8 +290,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.base,
-    paddingVertical: 12,
-    backgroundColor: COLORS.card,
+    paddingVertical: 10,
+    backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.linen,
   },
@@ -399,31 +302,24 @@ const styles = StyleSheet.create({
   },
   idText: {
     fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xxs,
+    fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.sage,
+    color: COLORS.moss,
   },
   closeBtn: {
-    padding: 6,
-    borderRadius: RADII.md,
+    width: 30,
+    height: 30,
+    borderRadius: RADII.full,
     backgroundColor: COLORS.stone,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scroll: {
     flexGrow: 0,
   },
   scrollContent: {
     padding: SPACING.base,
-    gap: SPACING.base,
-  },
-  section: {
-    gap: 8,
-  },
-  sectionLabel: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.moss,
-    letterSpacing: 1.2,
+    gap: 14,
   },
   photoGrid: {
     flexDirection: 'row',
@@ -439,6 +335,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.linen,
   },
+  assetBannerBox: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    borderRadius: RADII.md,
+    overflow: 'hidden',
+    backgroundColor: COLORS.linen,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+  },
   photoImg: {
     width: '100%',
     height: '100%',
@@ -447,16 +352,19 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 6,
     bottom: 6,
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: 'rgba(38, 48, 42, 0.85)',
+    borderRadius: RADII.full,
+    backgroundColor: 'rgba(38, 48, 42, 0.82)',
   },
   stageTagText: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: 9,
-    fontWeight: FONT_WEIGHTS.bold,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: 10,
+    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
+  },
+  section: {
+    gap: 6,
   },
   badgeRow: {
     flexDirection: 'row',
@@ -465,74 +373,36 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryTag: {
-    fontFamily: FONT_FAMILIES.mono,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
-    textTransform: 'uppercase',
+    textTransform: 'capitalize',
   },
   mainTitle: {
     fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.xl,
+    fontSize: FONT_SIZES.lg,
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
-    lineHeight: 25,
+    lineHeight: 24,
   },
   coordRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
   coordText: {
     fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.sm,
+    fontSize: FONT_SIZES.xs,
     color: COLORS.moss,
   },
-  infoBox: {
-    backgroundColor: COLORS.card,
-    borderRadius: RADII.lg,
+  summaryBox: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.linen,
-    padding: 14,
+    padding: 12,
     gap: 6,
-  },
-  infoRowBetween: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  iconTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  infoTitle: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.semibold,
-    color: COLORS.bark,
-  },
-  confidenceText: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.sage,
-  },
-  monoStrong: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.linen,
-    overflow: 'hidden',
-    marginTop: 4,
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 3,
   },
   bodyText: {
     fontFamily: FONT_FAMILIES.sans,
@@ -540,151 +410,107 @@ const styles = StyleSheet.create({
     color: COLORS.bark,
     lineHeight: 19,
   },
-  noteBox: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.linen,
-    paddingTop: 8,
-    marginTop: 4,
-  },
   noteText: {
     fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
+    fontSize: FONT_SIZES.xs,
+    fontStyle: 'italic',
     color: COLORS.moss,
   },
-  noteBold: {
-    fontWeight: FONT_WEIGHTS.semibold,
-    color: COLORS.bark,
-  },
-  slaCard: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    padding: 14,
+  metaGrid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 10,
   },
-  slaCardNormal: {
-    backgroundColor: COLORS.card,
+  metaCell: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: RADII.md,
+    borderWidth: 1,
     borderColor: COLORS.linen,
+    padding: 12,
+    gap: 3,
   },
-  slaCardBreached: {
-    backgroundColor: 'rgba(168, 72, 53, 0.1)',
-    borderColor: 'rgba(168, 72, 53, 0.3)',
+  metaCellBreached: {
+    backgroundColor: 'rgba(168, 72, 53, 0.08)',
+    borderColor: 'rgba(168, 72, 53, 0.25)',
   },
-  slaTitle: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
-  },
-  slaDate: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.moss,
-  },
-  slaPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.sm,
-  },
-  slaPillNormal: {
-    backgroundColor: COLORS.linen,
-  },
-  slaPillBreached: {
-    backgroundColor: 'rgba(168, 72, 53, 0.2)',
-  },
-  slaPillText: {
-    fontFamily: FONT_FAMILIES.mono,
+  metaCellLabel: {
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.moss,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.sage,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
   },
-  wardName: {
+  metaCellValue: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.md,
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
-    marginTop: 2,
   },
-  wardSub: {
+  sectionLabel: {
     fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.moss,
-  },
-  wardEmail: {
-    fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    color: COLORS.clay,
-    marginTop: 2,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.moss,
+    marginBottom: 4,
   },
   timeline: {
-    borderLeftWidth: 2,
+    borderLeftWidth: 1.5,
     borderLeftColor: COLORS.linen,
-    marginLeft: 6,
+    marginLeft: 5,
     paddingLeft: 14,
-    gap: 14,
+    gap: 12,
   },
   timelineItem: {
     position: 'relative',
   },
   timelineDot: {
     position: 'absolute',
-    left: -20,
+    left: -19,
     top: 4,
-    width: 10,
-    height: 10,
+    width: 9,
+    height: 9,
     borderRadius: 5,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: COLORS.stone,
   },
   timelineBody: {
     gap: 2,
   },
-  timelineTitle: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.bark,
+  timelineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  timelineNotes: {
+  timelineTitle: {
     fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.sm,
-    color: COLORS.moss,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.bark,
   },
   timelineDate: {
     fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xxs,
+    fontSize: 10,
     color: COLORS.sage,
+  },
+  timelineNotes: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.moss,
+    lineHeight: 16,
+  },
+  auditInline: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: 10,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.moss,
     marginTop: 2,
   },
-  auditPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: 'rgba(94, 111, 99, 0.15)',
-    marginTop: 3,
-  },
-  auditPillText: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.moss,
-  },
   footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     padding: SPACING.base,
-    backgroundColor: COLORS.card,
+    backgroundColor: COLORS.white,
     borderTopWidth: 1,
     borderTopColor: COLORS.linen,
-  },
-  footerBtn: {
-    flex: 1,
   },
 });

@@ -313,22 +313,31 @@ export function AssetRegistryPage() {
                           className="hover:bg-[#EDE9E0]/50 transition-colors cursor-pointer group"
                         >
                           <td className="py-4 px-6 font-semibold text-[#26302A]">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-3">
                               {isExpanded ? (
                                 <ChevronUp className="w-4 h-4 text-[#C58A66] shrink-0" />
                               ) : (
                                 <ChevronDown className="w-4 h-4 text-[#5E6F63] group-hover:text-[#26302A] shrink-0" />
                               )}
-                              <span>{asset.name}</span>
-                            </div>
-                            {asset.lat && asset.lng && (
-                              <div className="text-[11px] font-normal text-[#5E6F63] flex items-center gap-1 mt-0.5 ml-6">
-                                <MapPin className="w-3 h-3 text-[#C58A66]" />
-                                <span>
-                                  {asset.lat.toFixed(4)}° N, {asset.lng.toFixed(4)}° E
-                                </span>
+                              {asset.photo_url && (
+                                <img
+                                  src={asset.photo_url}
+                                  alt={asset.name}
+                                  className="w-12 h-9 object-cover rounded-lg border border-[#E4E0D6] shrink-0"
+                                />
+                              )}
+                              <div>
+                                <span>{asset.name}</span>
+                                {asset.lat && asset.lng && (
+                                  <div className="text-[11px] font-normal text-[#5E6F63] flex items-center gap-1 mt-0.5">
+                                    <MapPin className="w-3 h-3 text-[#C58A66]" />
+                                    <span>
+                                      {asset.lat.toFixed(4)}° N, {asset.lng.toFixed(4)}° E
+                                    </span>
+                                  </div>
+                                )}
                               </div>
-                            )}
+                            </div>
                           </td>
                           <td className="py-4 px-6">
                             <span className="capitalize px-2.5 py-1 rounded-md bg-[#E4E0D6] text-xs font-medium text-[#26302A]">
@@ -426,7 +435,8 @@ export function AssetRegistryPage() {
                                     {linkedIssues.map((issue) => {
                                       const photoUrl =
                                         issue.media?.[0]?.file_url ||
-                                        'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=400';
+                                        asset.photo_url ||
+                                        '/images/bengaluru/bengaluru-road-potholes.jpg';
                                       const summary =
                                         issue.human_final_json?.technical_summary ||
                                         issue.ai_raw_json?.technical_summary ||
@@ -520,7 +530,8 @@ export function AssetRegistryPage() {
               {filteredIssues.map((issue) => {
                 const photoUrl =
                   issue.media?.[0]?.file_url ||
-                  'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800';
+                  issue.asset?.photo_url ||
+                  '/images/bengaluru/bengaluru-road-potholes.jpg';
                 const summary =
                   issue.human_final_json?.technical_summary ||
                   issue.ai_raw_json?.technical_summary ||
@@ -665,7 +676,8 @@ export function AssetRegistryPage() {
                 <img
                   src={
                     selectedIssueDetail.media?.[0]?.file_url ||
-                    'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800'
+                    selectedIssueDetail.asset?.photo_url ||
+                    '/images/bengaluru/bengaluru-road-potholes.jpg'
                   }
                   alt="Defect"
                   className="w-full h-48 object-cover rounded-xl border border-[#E4E0D6]"

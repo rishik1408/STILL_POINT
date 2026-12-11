@@ -91,12 +91,24 @@ export function isPointInPolygon(lng: number, lat: number, polygonGeom: unknown)
   return isPointInZonePolygon(lng, lat, polygonGeom);
 }
 
+const ASSET_PHOTO_BY_ID = new Map<string, string>(
+  BBMP_FALLBACK_ASSETS.filter((a) => Boolean(a.photo_url)).map((a) => [
+    a.id,
+    a.photo_url as string,
+  ])
+);
+
 function normalizeAsset(row: Record<string, unknown>): Asset {
   const coords = extractCoordinates(row.geom);
   const authority = (row.authorities || row.authority || undefined) as Authority | undefined;
+  const id = String(row.id);
+  const photoUrl =
+    typeof row.photo_url === 'string' && row.photo_url.trim()
+      ? row.photo_url.trim()
+      : ASSET_PHOTO_BY_ID.get(id);
 
   return {
-    id: String(row.id),
+    id,
     name: String(row.name || ''),
     asset_type: row.asset_type as Asset['asset_type'],
     geom: row.geom,
@@ -104,10 +116,35 @@ function normalizeAsset(row: Record<string, unknown>): Asset {
     condition_score: Number(row.condition_score ?? 100),
     status: String(row.status || 'Active'),
     created_at: String(row.created_at || new Date().toISOString()),
+    ...(photoUrl ? { photo_url: photoUrl } : {}),
     authority,
     lat: coords?.lat,
     lng: coords?.lng,
   };
+}
+
+export function findNearestAsset(
+  lat?: number,
+  lng?: number,
+  assetsList: Asset[] = BBMP_FALLBACK_ASSETS
+): Asset {
+  const pool = assetsList.length > 0 ? assetsList : BBMP_FALLBACK_ASSETS;
+  if (lat === undefined || lng === undefined) return pool[0];
+  let closest = pool[0];
+  let minDist = Infinity;
+  for (const asset of pool) {
+    const coords = extractCoordinates(asset.geom);
+    const aLat = asset.lat ?? coords?.lat;
+    const aLng = asset.lng ?? coords?.lng;
+    if (aLat !== undefined && aLng !== undefined) {
+      const dist = Math.hypot(aLat - lat, aLng - lng);
+      if (dist < minDist) {
+        minDist = dist;
+        closest = asset;
+      }
+    }
+  }
+  return closest;
 }
 
 function normalizeIssue(row: Record<string, unknown>): Issue {
@@ -384,7 +421,8 @@ export async function uploadMediaFromUri(
 ): Promise<{ success: boolean; publicUrl?: string; error?: string }> {
   try {
     const supabase = getSupabaseClient();
-    const localFile = new File(fileUri);
+    const normalizedUri = fileUri.startsWith('/') ? `file://${fileUri}` : fileUri;
+    const localFile = new File(normalizedUri);
     const buffer = await localFile.arrayBuffer();
     const filename = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
 

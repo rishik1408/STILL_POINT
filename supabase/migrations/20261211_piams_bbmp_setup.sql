@@ -395,15 +395,29 @@ ON CONFLICT (id) DO UPDATE SET
   portal_url = EXCLUDED.portal_url;
 
 INSERT INTO public.assets (id, name, asset_type, geom, authority_id, condition_score, status) VALUES
-('b1000000-0000-0000-0000-000000000001', '100 Feet Road, Indiranagar (Tender SURE Arterial Corridor)', 'road', ST_SetSRID(ST_MakePoint(77.6412, 12.9719), 4326), 'a1000000-0000-0000-0000-000000000001', 44, 'Needs Repair'),
-('b2000000-0000-0000-0000-000000000002', 'Church Street Pedestrian Cobblestone Walkway (MG Road)', 'footpath', ST_SetSRID(ST_MakePoint(77.6052, 12.9744), 4326), 'a1000000-0000-0000-0000-000000000001', 82, 'Active'),
-('b3000000-0000-0000-0000-000000000003', 'Outer Ring Road (Bellandur EcoSpace Flyover & Bus Bay)', 'road', ST_SetSRID(ST_MakePoint(77.6784, 12.9304), 4326), 'a3000000-0000-0000-0000-000000000003', 36, 'Critical'),
-('b4000000-0000-0000-0000-000000000004', 'Sony World Junction BMTC Transit Shelter, Koramangala', 'bus_stop', ST_SetSRID(ST_MakePoint(77.6245, 12.9352), 4326), 'a2000000-0000-0000-0000-000000000002', 61, 'Needs Repair'),
-('b5000000-0000-0000-0000-000000000005', 'Marathahalli Multiplex Skywalk Pedestrian Overbridge', 'overbridge', ST_SetSRID(ST_MakePoint(77.6983, 12.9569), 4326), 'a3000000-0000-0000-0000-000000000003', 31, 'Critical'),
-('b6000000-0000-0000-0000-000000000006', 'Silk Board Junction Stormwater Outfall & Culvert Drain', 'road', ST_SetSRID(ST_MakePoint(77.6226, 12.9174), 4326), 'a2000000-0000-0000-0000-000000000002', 46, 'Needs Repair'),
-('b7000000-0000-0000-0000-000000000007', 'Sampige Road Heritage Commercial Footpath (Malleshwaram)', 'footpath', ST_SetSRID(ST_MakePoint(77.5712, 13.0031), 4326), 'a4000000-0000-0000-0000-000000000004', 84, 'Active'),
-('b8000000-0000-0000-0000-000000000008', 'Rajajinagar 1st Block Metro Skywalk & Pedestrian Bridge', 'overbridge', ST_SetSRID(ST_MakePoint(77.5532, 12.9961), 4326), 'a4000000-0000-0000-0000-000000000004', 72, 'Active')
-ON CONFLICT (id) DO NOTHING;
+('b1000000-0000-0000-0000-000000000001', 'Shivajinagar BMTC Bus Station & Depot', 'bus_stop', ST_SetSRID(ST_MakePoint(77.6057, 12.9857), 4326), 'a1000000-0000-0000-0000-000000000001', 52, 'Needs Repair'),
+('b1000000-0000-0000-0000-000000000002', 'Indiranagar Namma Metro Foot Over Bridge (CMH Rd)', 'overbridge', ST_SetSRID(ST_MakePoint(77.6408, 12.9784), 4326), 'a1000000-0000-0000-0000-000000000001', 76, 'Active'),
+('b2000000-0000-0000-0000-000000000001', 'Jayanagar 4th Block Metro Skywalk & Foot Over Bridge', 'overbridge', ST_SetSRID(ST_MakePoint(77.5802, 12.9295), 4326), 'a2000000-0000-0000-0000-000000000002', 84, 'Active'),
+('b2000000-0000-0000-0000-000000000002', 'Banashankari Circle BMTC Bus Stand & TTMC', 'bus_stop', ST_SetSRID(ST_MakePoint(77.5736, 12.9154), 4326), 'a2000000-0000-0000-0000-000000000002', 58, 'Needs Repair'),
+('b3000000-0000-0000-0000-000000000001', 'KR Puram Cable-Stayed Hanging Bridge & Pedestrian Overbridge', 'overbridge', ST_SetSRID(ST_MakePoint(77.6753, 13.0011), 4326), 'a3000000-0000-0000-0000-000000000003', 38, 'Critical'),
+('b3000000-0000-0000-0000-000000000002', 'Sri Sathya Sai Hospital BMTC Bus Stop (Whitefield EPIP)', 'bus_stop', ST_SetSRID(ST_MakePoint(77.7278, 12.9822), 4326), 'a3000000-0000-0000-0000-000000000003', 48, 'Needs Repair'),
+('b4000000-0000-0000-0000-000000000001', 'Kempegowda Bus Station (Majestic BMTC Terminal)', 'bus_stop', ST_SetSRID(ST_MakePoint(77.5713, 12.9778), 4326), 'a4000000-0000-0000-0000-000000000004', 45, 'Needs Repair'),
+('b4000000-0000-0000-0000-000000000002', 'Yeshwanthpur Metro & Railway Foot Over Bridge', 'overbridge', ST_SetSRID(ST_MakePoint(77.5504, 13.0232), 4326), 'a4000000-0000-0000-0000-000000000004', 79, 'Active'),
+('b5000000-0000-0000-0000-000000000001', 'Hebbal Bellary Road Flyover & Foot Over Bridge', 'overbridge', ST_SetSRID(ST_MakePoint(77.5919, 13.0465), 4326), 'a5000000-0000-0000-0000-000000000005', 41, 'Critical'),
+('b5000000-0000-0000-0000-000000000002', 'Yelahanka New Town BMTC Bus Stand & Arterial Bay', 'bus_stop', ST_SetSRID(ST_MakePoint(77.5845, 13.0975), 4326), 'a5000000-0000-0000-0000-000000000005', 81, 'Active'),
+('b6000000-0000-0000-0000-000000000001', 'Bommanahalli Hosur Road Pedestrian Overbridge (Silk Board Corridor)', 'overbridge', ST_SetSRID(ST_MakePoint(77.6245, 12.9010), 4326), 'a6000000-0000-0000-0000-000000000006', 43, 'Needs Repair'),
+('b6000000-0000-0000-0000-000000000002', 'HSR Layout Sector 3 BMTC Bus Stop & Footpath', 'bus_stop', ST_SetSRID(ST_MakePoint(77.6412, 12.9094), 4326), 'a6000000-0000-0000-0000-000000000006', 74, 'Active'),
+('b7000000-0000-0000-0000-000000000001', 'Peenya Metro Foot Over Bridge (Tumkur Road)', 'overbridge', ST_SetSRID(ST_MakePoint(77.5194, 13.0329), 4326), 'a7000000-0000-0000-0000-000000000007', 34, 'Critical'),
+('b7000000-0000-0000-0000-000000000002', 'Dasarahalli Metro & BMTC Bus Stop (NH-48)', 'bus_stop', ST_SetSRID(ST_MakePoint(77.5125, 13.0436), 4326), 'a7000000-0000-0000-0000-000000000007', 68, 'Needs Repair'),
+('b8000000-0000-0000-0000-000000000001', 'Kengeri BMTC Bus Terminal & Metro Skywalk (Mysore Rd)', 'bus_stop', ST_SetSRID(ST_MakePoint(77.4820, 12.9077), 4326), 'a8000000-0000-0000-0000-000000000008', 64, 'Needs Repair'),
+('b8000000-0000-0000-0000-000000000002', 'Rajarajeshwari Nagar Metro Foot Over Bridge (Mysore Rd)', 'overbridge', ST_SetSRID(ST_MakePoint(77.5197, 12.9267), 4326), 'a8000000-0000-0000-0000-000000000008', 77, 'Active')
+ON CONFLICT (id) DO UPDATE SET
+  name = EXCLUDED.name,
+  asset_type = EXCLUDED.asset_type,
+  geom = EXCLUDED.geom,
+  authority_id = EXCLUDED.authority_id,
+  condition_score = EXCLUDED.condition_score,
+  status = EXCLUDED.status;
 
 -- 10. ENABLE SUPABASE REALTIME PUBLICATION FOR LIVE OFFICIALS PORTAL SYNC
 ALTER TABLE public.issues REPLICA IDENTITY FULL;
