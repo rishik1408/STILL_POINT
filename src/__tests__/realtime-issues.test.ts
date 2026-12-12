@@ -79,19 +79,25 @@ describe('Officials Portal Realtime Issue Synchronisation', () => {
     expect(nextIssues).toHaveLength(MOCK_ISSUES.length - 1);
   });
 
-  it('subscribes to Supabase postgres_changes on public.issues and triggers enrichment + teardown', async () => {
-    const captured: {
-      onChange?: (payload: unknown) => void;
-      onStatus?: (status: string) => void;
-    } = {};
+  it('subscribes to Supabase postgres_changes on issues, status_updates, and media and triggers enrichment + teardown', async () => {
+    const callbacksByTable: Record<string, (payload: unknown) => void> = {};
+    let onStatus: ((status: string) => void) | undefined;
 
     const mockChannel = {
-      on: vi.fn((_event: string, _filter: unknown, cb: (payload: unknown) => void) => {
-        captured.onChange = cb;
-        return mockChannel;
-      }),
+      on: vi.fn(
+        (
+          _event: string,
+          filter: { table?: string },
+          cb: (payload: unknown) => void
+        ) => {
+          if (filter?.table) {
+            callbacksByTable[filter.table] = cb;
+          }
+          return mockChannel;
+        }
+      ),
       subscribe: vi.fn((cb: (status: string) => void) => {
-        captured.onStatus = cb;
+        onStatus = cb;
         cb('SUBSCRIBED');
         return mockChannel;
       }),
@@ -104,6 +110,7 @@ describe('Officials Portal Realtime Issue Synchronisation', () => {
 
     const onPayload = vi.fn();
     const onEnrichedIssue = vi.fn();
+    const onChildRecordInsert = vi.fn();
     const onStatusChange = vi.fn();
     const fetchFullIssue = vi.fn().mockResolvedValue(MOCK_ISSUES[0]);
 
@@ -112,6 +119,7 @@ describe('Officials Portal Realtime Issue Synchronisation', () => {
       supabaseClient: mockSupabase,
       onPayload,
       onEnrichedIssue,
+      onChildRecordInsert,
       onStatusChange,
       fetchFullIssue,
     });
@@ -122,11 +130,21 @@ describe('Officials Portal Realtime Issue Synchronisation', () => {
       { event: '*', schema: 'public', table: 'issues' },
       expect.any(Function)
     );
+    expect(mockChannel.on).toHaveBeenCalledWith(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'status_updates' },
+      expect.any(Function)
+    );
+    expect(mockChannel.on).toHaveBeenCalledWith(
+      'postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'media' },
+      expect.any(Function)
+    );
     expect(onStatusChange).toHaveBeenCalledWith('SUBSCRIBED');
-    expect(captured.onStatus).toBeTruthy();
+    expect(onStatus).toBeTruthy();
 
     // Simulate incoming Realtime INSERT from mobile citizen app
-    captured.onChange?.({
+    callbacksByTable.issues?.({
       eventType: 'INSERT',
       new: { id: MOCK_ISSUES[0].id, category: 'Pothole', severity: 4, status: 'Reported' },
       old: null,
@@ -136,6 +154,29 @@ describe('Officials Portal Realtime Issue Synchronisation', () => {
     await Promise.resolve();
     expect(fetchFullIssue).toHaveBeenCalledWith(MOCK_ISSUES[0].id);
     expect(onEnrichedIssue).toHaveBeenCalledWith(MOCK_ISSUES[0]);
+
+    // Simulate citizen proximity verification INSERT into status_updates and media
+    callbacksByTable.status_updates?.({
+      eventType: 'INSERT',
+      new: { id: 'su-1', issue_id: MOCK_ISSUES[0].id, new_status: 'Repair Claimed' },
+    });
+    callbacksByTable.media?.({
+      eventType: 'INSERT',
+      new: { id: 'm-1', issue_id: MOCK_ISSUES[0].id, stage: 'after' },
+    });
+
+    await Promise.resolve();
+    expect(onChildRecordInsert).toHaveBeenCalledWith({
+      table: 'status_updates',
+      issueId: MOCK_ISSUES[0].id,
+    });
+    expect(onChildRecordInsert).toHaveBeenCalledWith({
+      table: 'media',
+      issueId: MOCK_ISSUES[0].id,
+    });
+    expect(onPayload).toHaveBeenCalledTimes(1); // No duplicate issues INSERT
+    expect(fetchFullIssue).toHaveBeenCalledTimes(3);
+    expect(onEnrichedIssue).toHaveBeenCalledTimes(3);
 
     unsubscribe();
     expect(mockSupabase.removeChannel).toHaveBeenCalledWith(mockChannel);

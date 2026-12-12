@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card, Button, SeverityBadge, StatusBadge, Spinner } from '@/components/ui/shared';
+import { AssetDetailSlideOver } from '@/components/map/AssetDetailSlideOver';
 import {
   fetchAssets,
   fetchAuthorities,
@@ -38,6 +39,8 @@ export function OfficialDashboardPage() {
   const [selectedNotice, setSelectedNotice] = useState<{ subject: string; body: string } | null>(
     null
   );
+  const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
+  const [isSlideOverOpen, setIsSlideOverOpen] = useState(false);
   const [realtimeStatus, setRealtimeStatus] =
     useState<RealtimeConnectionStatus>('CONNECTING');
   const [liveAlert, setLiveAlert] = useState<string | null>(null);
@@ -103,12 +106,21 @@ export function OfficialDashboardPage() {
           return nextIssues;
         });
       },
+      onChildRecordInsert: ({ issueId }) => {
+        setLiveAlert(
+          `Citizen verification photo/update received on ticket STP-${issueId.slice(0, 6).toUpperCase()}`
+        );
+      },
       onEnrichedIssue: (fullIssue) => {
         setIssues((prev) => {
-          const nextIssues = prev.map((item) => (item.id === fullIssue.id ? fullIssue : item));
+          const exists = prev.some((item) => item.id === fullIssue.id);
+          const nextIssues = exists
+            ? prev.map((item) => (item.id === fullIssue.id ? fullIssue : item))
+            : [fullIssue, ...prev];
           setStats(computeStatsFromIssues(nextIssues, assetsRef.current.length || 16));
           return nextIssues;
         });
+        setSelectedIssue((prev) => (prev?.id === fullIssue.id ? fullIssue : prev));
       },
     });
 
@@ -375,12 +387,22 @@ export function OfficialDashboardPage() {
                 {filteredIssues.map((issue) => (
                   <tr key={issue.id} className="hover:bg-[#F6F4EF]/50 transition-colors">
                     <td className="py-4 px-6">
-                      <div className="font-mono text-xs font-bold text-[#5E6F63]">
-                        STP-{issue.id.slice(0, 6).toUpperCase()}
-                      </div>
-                      <div className="font-semibold text-sm text-[#26302A] line-clamp-1">
-                        {issue.asset?.name || 'Arterial Corridor'}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedIssue(issue);
+                          setIsSlideOverOpen(true);
+                        }}
+                        className="text-left group cursor-pointer"
+                        title="Inspect ticket photos and chronological audit trail"
+                      >
+                        <div className="font-mono text-xs font-bold text-[#5E6F63] group-hover:underline">
+                          STP-{issue.id.slice(0, 6).toUpperCase()}
+                        </div>
+                        <div className="font-semibold text-sm text-[#26302A] line-clamp-1 group-hover:text-[#5E6F63]">
+                          {issue.asset?.name || 'Arterial Corridor'}
+                        </div>
+                      </button>
                     </td>
                     <td className="py-4 px-6 text-xs text-[#5E6F63] font-medium">
                       {issue.authority?.ward_name?.split('(')[0]?.trim() || 'BBMP Bengaluru'}
@@ -480,6 +502,13 @@ export function OfficialDashboardPage() {
           </div>
         </div>
       )}
+
+      <AssetDetailSlideOver
+        isOpen={isSlideOverOpen}
+        onClose={() => setIsSlideOverOpen(false)}
+        issue={selectedIssue}
+        asset={selectedIssue?.asset || null}
+      />
     </div>
   );
 }

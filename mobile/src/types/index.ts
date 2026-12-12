@@ -214,6 +214,11 @@ export type LocationSource = 'exif' | 'manual' | 'gps';
 
 export type OfflineSyncStatus = 'pending' | 'syncing' | 'synced' | 'failed';
 
+export type ProximityAssessment =
+  | 'Still unresolved'
+  | 'Work in progress'
+  | 'Repaired';
+
 export interface OfflineDraftRecord {
   id: number;
   photoUri: string;
@@ -224,6 +229,22 @@ export interface OfflineDraftRecord {
   locationSource: LocationSource;
   timestamp: string;
   note: string;
+  synced: boolean;
+  syncStatus: OfflineSyncStatus;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface OfflineIssueUpdateRecord {
+  id: number;
+  issueId: string;
+  currentStatus: IssueStatus;
+  assessment: ProximityAssessment;
+  comment: string;
+  photoUri: string;
+  lat: number | null;
+  lng: number | null;
+  timestamp: string;
   synced: boolean;
   syncStatus: OfflineSyncStatus;
   lastError: string | null;

@@ -10,7 +10,14 @@ import NetInfo, { type NetInfoState } from '@react-native-community/netinfo';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 import { ADDRESS_PENDING_LABEL } from '@/lib/geocoding';
-import { LocationSource, OfflineDraftRecord, OfflineSyncStatus } from '@/types';
+import {
+  IssueStatus,
+  LocationSource,
+  OfflineDraftRecord,
+  OfflineIssueUpdateRecord,
+  OfflineSyncStatus,
+  ProximityAssessment,
+} from '@/types';
 
 const DB_NAME = 'piams-offline.db';
 const OFFLINE_PHOTOS_DIR = 'offline-drafts';
@@ -59,7 +66,37 @@ export interface EnqueueOfflineDraftInput {
   note?: string;
 }
 
+export interface EnqueueOfflineIssueUpdateInput {
+  issueId: string;
+  currentStatus: IssueStatus;
+  assessment: ProximityAssessment;
+  comment?: string;
+  photoUri: string;
+  lat: number | null;
+  lng: number | null;
+  timestamp?: string;
+}
+
+interface RawIssueUpdateRow {
+  id: number;
+  issue_id: string;
+  current_status: string;
+  assessment: string;
+  comment: string;
+  photo_uri: string;
+  lat: number | null;
+  lng: number | null;
+  timestamp: string;
+  synced: number;
+  sync_status: string;
+  last_error: string | null;
+  created_at: string;
+}
+
 export type DraftSyncProcessor = (draft: OfflineDraftRecord) => Promise<void>;
+export type IssueUpdateSyncProcessor = (
+  record: OfflineIssueUpdateRecord
+) => Promise<void>;
 
 export interface SyncBatchSummary {
   syncedCount: number;
@@ -88,6 +125,25 @@ function mapRowToDraft(row: RawDraftRow): OfflineDraftRecord {
     locationSource: (row.location_source as LocationSource) || 'gps',
     timestamp: row.timestamp,
     note: row.note || '',
+    synced: row.synced === 1,
+    syncStatus:
+      (row.sync_status as OfflineSyncStatus) || (row.synced === 1 ? 'synced' : 'pending'),
+    lastError: row.last_error,
+    createdAt: row.created_at,
+  };
+}
+
+function mapRowToIssueUpdate(row: RawIssueUpdateRow): OfflineIssueUpdateRecord {
+  return {
+    id: row.id,
+    issueId: row.issue_id,
+    currentStatus: (row.current_status as IssueStatus) || 'Reported',
+    assessment: (row.assessment as ProximityAssessment) || 'Still unresolved',
+    comment: row.comment || '',
+    photoUri: row.photo_uri,
+    lat: row.lat,
+    lng: row.lng,
+    timestamp: row.timestamp,
     synced: row.synced === 1,
     syncStatus:
       (row.sync_status as OfflineSyncStatus) || (row.synced === 1 ? 'synced' : 'pending'),
@@ -134,6 +190,7 @@ export const ExpoOfflineFileStore: OfflineFileStore = {
 export class OfflineQueueService {
   private dbPromise: Promise<SQLiteDatabaseLike> | null = null;
   private isSyncing = false;
+  private isSyncingIssueUpdates = false;
   private readonly openDb: () => Promise<SQLiteDatabaseLike>;
   private readonly fileStore: OfflineFileStore;
 
@@ -162,6 +219,22 @@ export class OfflineQueueService {
             location_source TEXT NOT NULL DEFAULT 'gps',
             timestamp TEXT NOT NULL,
             note TEXT NOT NULL DEFAULT '',
+            synced INTEGER NOT NULL DEFAULT 0,
+            sync_status TEXT NOT NULL DEFAULT 'pending',
+            last_error TEXT,
+            created_at TEXT NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS offline_issue_updates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            issue_id TEXT NOT NULL,
+            current_status TEXT NOT NULL,
+            assessment TEXT NOT NULL,
+            comment TEXT NOT NULL DEFAULT '',
+            photo_uri TEXT NOT NULL,
+            lat REAL,
+            lng REAL,
+            timestamp TEXT NOT NULL,
             synced INTEGER NOT NULL DEFAULT 0,
             sync_status TEXT NOT NULL DEFAULT 'pending',
             last_error TEXT,
@@ -312,6 +385,126 @@ export class OfflineQueueService {
   }
 
   /**
+   * Persists a watermarked verification photo and queues an update on a pre-existing issue.
+   */
+  async enqueueIssueUpdate(
+    input: EnqueueOfflineIssueUpdateInput
+  ): Promise<OfflineIssueUpdateRecord> {
+    const db = await this.getDb();
+    const persistedUri = await this.fileStore.persistPhoto(input.photoUri);
+    const nowIso = new Date().toISOString();
+    const timestamp = input.timestamp || nowIso;
+    const comment = input.comment ?? '';
+
+    const result = await db.runAsync(
+      `INSERT INTO offline_issue_updates
+        (issue_id, current_status, assessment, comment, photo_uri, lat, lng, timestamp, synced, sync_status, last_error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending', NULL, ?)`,
+      input.issueId,
+      input.currentStatus,
+      input.assessment,
+      comment,
+      persistedUri,
+      input.lat,
+      input.lng,
+      timestamp,
+      nowIso
+    );
+
+    return {
+      id: result.lastInsertRowId,
+      issueId: input.issueId,
+      currentStatus: input.currentStatus,
+      assessment: input.assessment,
+      comment,
+      photoUri: persistedUri,
+      lat: input.lat,
+      lng: input.lng,
+      timestamp,
+      synced: false,
+      syncStatus: 'pending',
+      lastError: null,
+      createdAt: nowIso,
+    };
+  }
+
+  async getPendingIssueUpdates(): Promise<OfflineIssueUpdateRecord[]> {
+    const db = await this.getDb();
+    const rows = await db.getAllAsync<RawIssueUpdateRow>(
+      `SELECT * FROM offline_issue_updates WHERE synced = 0 ORDER BY created_at ASC`
+    );
+    return rows.map(mapRowToIssueUpdate);
+  }
+
+  async getIssueUpdateById(id: number): Promise<OfflineIssueUpdateRecord | null> {
+    const db = await this.getDb();
+    const row = await db.getFirstAsync<RawIssueUpdateRow>(
+      `SELECT * FROM offline_issue_updates WHERE id = ?`,
+      id
+    );
+    return row ? mapRowToIssueUpdate(row) : null;
+  }
+
+  async markIssueUpdateSyncing(id: number): Promise<void> {
+    const db = await this.getDb();
+    await db.runAsync(
+      `UPDATE offline_issue_updates SET sync_status = 'syncing', last_error = NULL WHERE id = ?`,
+      id
+    );
+  }
+
+  async markIssueUpdateSynced(id: number): Promise<void> {
+    const db = await this.getDb();
+    await db.runAsync(
+      `UPDATE offline_issue_updates SET synced = 1, sync_status = 'synced', last_error = NULL WHERE id = ?`,
+      id
+    );
+  }
+
+  async markIssueUpdateFailed(id: number, errorMessage: string): Promise<void> {
+    const db = await this.getDb();
+    await db.runAsync(
+      `UPDATE offline_issue_updates SET synced = 0, sync_status = 'failed', last_error = ? WHERE id = ?`,
+      errorMessage,
+      id
+    );
+  }
+
+  private async runSyncBatch<T extends { id: number }>(
+    items: T[],
+    processor: (item: T) => Promise<void>,
+    hooks: {
+      markSyncing: (id: number) => Promise<void>;
+      markSynced: (id: number) => Promise<void>;
+      markFailed: (id: number, msg: string) => Promise<void>;
+    }
+  ): Promise<SyncBatchSummary> {
+    const summary: SyncBatchSummary = {
+      syncedCount: 0,
+      failedCount: 0,
+      processedIds: [],
+      errors: [],
+    };
+
+    for (const item of items) {
+      await hooks.markSyncing(item.id);
+      summary.processedIds.push(item.id);
+      try {
+        await processor(item);
+        await hooks.markSynced(item.id);
+        summary.syncedCount += 1;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Sync failed';
+        await hooks.markFailed(item.id, message);
+        summary.failedCount += 1;
+        summary.errors.push({ id: item.id, error: message });
+      }
+    }
+
+    return summary;
+  }
+
+  /**
    * Sequentially synchronizes all unsynced drafts (pending or previously failed).
    * Transitions each draft: pending/failed -> syncing -> synced | failed.
    */
@@ -321,32 +514,38 @@ export class OfflineQueueService {
     }
 
     this.isSyncing = true;
-    const summary: SyncBatchSummary = {
-      syncedCount: 0,
-      failedCount: 0,
-      processedIds: [],
-      errors: [],
-    };
-
     try {
       const pending = await this.getPendingDrafts();
-      for (const draft of pending) {
-        await this.markSyncing(draft.id);
-        summary.processedIds.push(draft.id);
-        try {
-          await processor(draft);
-          await this.markSynced(draft.id);
-          summary.syncedCount += 1;
-        } catch (err) {
-          const message = err instanceof Error ? err.message : 'Sync failed';
-          await this.markFailed(draft.id, message);
-          summary.failedCount += 1;
-          summary.errors.push({ id: draft.id, error: message });
-        }
-      }
-      return summary;
+      return await this.runSyncBatch(pending, processor, {
+        markSyncing: (id) => this.markSyncing(id),
+        markSynced: (id) => this.markSynced(id),
+        markFailed: (id, msg) => this.markFailed(id, msg),
+      });
     } finally {
       this.isSyncing = false;
+    }
+  }
+
+  /**
+   * Sequentially synchronizes queued verification photo updates on existing issues.
+   */
+  async syncPendingIssueUpdates(
+    processor: IssueUpdateSyncProcessor
+  ): Promise<SyncBatchSummary> {
+    if (this.isSyncingIssueUpdates) {
+      return { syncedCount: 0, failedCount: 0, processedIds: [], errors: [] };
+    }
+
+    this.isSyncingIssueUpdates = true;
+    try {
+      const pending = await this.getPendingIssueUpdates();
+      return await this.runSyncBatch(pending, processor, {
+        markSyncing: (id) => this.markIssueUpdateSyncing(id),
+        markSynced: (id) => this.markIssueUpdateSynced(id),
+        markFailed: (id, msg) => this.markIssueUpdateFailed(id, msg),
+      });
+    } finally {
+      this.isSyncingIssueUpdates = false;
     }
   }
 }
@@ -367,11 +566,13 @@ export async function checkIsOnline(): Promise<boolean> {
 
 /**
  * Subscribes to NetInfo connectivity transitions and automatically synchronizes
- * queued offline drafts whenever connectivity returns.
+ * queued offline drafts (and optional pre-existing defect verification updates)
+ * whenever connectivity returns.
  */
 export function subscribeToOfflineAutoSync(
   processor: DraftSyncProcessor,
-  onSyncComplete?: (summary: SyncBatchSummary) => void
+  onSyncComplete?: (summary: SyncBatchSummary) => void,
+  issueUpdateProcessor?: IssueUpdateSyncProcessor
 ): () => void {
   return NetInfo.addEventListener((state) => {
     if (isNetStateOnline(state)) {
@@ -385,6 +586,14 @@ export function subscribeToOfflineAutoSync(
         .catch((err) => {
           console.warn('[offline-queue] auto-sync warning:', err);
         });
+
+      if (issueUpdateProcessor) {
+        offlineQueue
+          .syncPendingIssueUpdates(issueUpdateProcessor)
+          .catch((err) => {
+            console.warn('[offline-queue] issue-update auto-sync warning:', err);
+          });
+      }
     }
   });
 }

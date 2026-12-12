@@ -27,6 +27,7 @@ import {
   IssueStatus,
   Media,
   MediaStage,
+  ProximityAssessment,
   StatusUpdate,
 } from '@/types';
 
@@ -607,5 +608,157 @@ export async function updateIssueStatus(
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error updating status';
     return { success: false, error: message };
+  }
+}
+
+export interface SubmitVerificationUpdateInput {
+  issueId: string;
+  currentStatus: IssueStatus;
+  assessment: ProximityAssessment;
+  comment?: string;
+  photoUri?: string | null;
+  uploadedUrl?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  updatedBy?: string | null;
+}
+
+interface VerificationQueryTableLike {
+  insert(
+    values: Record<string, unknown>
+  ): Promise<{ error: { message: string } | null }>;
+}
+
+export interface VerificationSupabaseLike {
+  auth: {
+    getUser(): Promise<{ data: { user: { id: string } | null } }>;
+  };
+  from(table: string): VerificationQueryTableLike;
+}
+
+export interface SubmitVerificationDeps {
+  supabaseClient?: VerificationSupabaseLike;
+  uploadMedia?: typeof uploadMediaFromUri;
+}
+
+export function mapAssessmentToStatus(
+  assessment: ProximityAssessment,
+  currentStatus: IssueStatus
+): IssueStatus {
+  if (assessment === 'Work in progress') return 'In Progress';
+  if (assessment === 'Repaired') return 'Repair Claimed';
+  return currentStatus;
+}
+
+/**
+ * Attaches a citizen proximity verification photo and status_update onto a
+ * pre-existing issue. Strictly writes to `infrastructure-media`, `public.media`,
+ * and `public.status_updates` — NEVER inserts a new row into `public.issues`.
+ */
+export async function submitExistingIssueVerificationUpdate(
+  input: SubmitVerificationUpdateInput,
+  deps?: SubmitVerificationDeps
+): Promise<{
+  success: boolean;
+  mediaUrl?: string | null;
+  newStatus?: IssueStatus;
+  error?: string;
+}> {
+  try {
+    const supabase =
+      deps?.supabaseClient ??
+      (getSupabaseClient() as unknown as VerificationSupabaseLike);
+    const uploadFn = deps?.uploadMedia ?? uploadMediaFromUri;
+
+    let actorId = input.updatedBy ?? null;
+    if (!actorId) {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        actorId = authData.user?.id ?? null;
+      } catch {
+        actorId = null;
+      }
+    }
+
+    let mediaUrl = input.uploadedUrl || null;
+    if (!mediaUrl && input.photoUri) {
+      const uploadRes = await uploadFn(input.photoUri, 'verifications');
+      if (!uploadRes.success || !uploadRes.publicUrl) {
+        return {
+          success: false,
+          error: uploadRes.error || 'Failed to upload verification photo',
+        };
+      }
+      mediaUrl = uploadRes.publicUrl;
+    }
+
+    if (mediaUrl) {
+      const stage: MediaStage =
+        input.assessment === 'Repaired' ? 'after' : 'progress';
+      const mediaPayload: Record<string, unknown> = {
+        issue_id: input.issueId,
+        file_url: mediaUrl,
+        stage,
+        captured_at: new Date().toISOString(),
+      };
+      if (
+        typeof input.lat === 'number' &&
+        typeof input.lng === 'number'
+      ) {
+        mediaPayload.exif_geom = `POINT(${input.lng} ${input.lat})`;
+      }
+
+      const { error: mediaErr } = await supabase
+        .from('media')
+        .insert(mediaPayload);
+      if (mediaErr) {
+        return { success: false, error: mediaErr.message };
+      }
+    }
+
+    const mappedStatus = mapAssessmentToStatus(
+      input.assessment,
+      input.currentStatus
+    );
+    const noteParts = [`[Proximity Verification: ${input.assessment}]`];
+    if (input.comment?.trim()) {
+      noteParts.push(input.comment.trim());
+    }
+    if (typeof input.lat === 'number' && typeof input.lng === 'number') {
+      noteParts.push(
+        `GPS: ${input.lat.toFixed(5)}, ${input.lng.toFixed(5)}`
+      );
+    }
+    if (mediaUrl) {
+      noteParts.push(`Photo: ${mediaUrl}`);
+    }
+
+    const { error: statusErr } = await supabase
+      .from('status_updates')
+      .insert({
+        issue_id: input.issueId,
+        prev_status: input.currentStatus,
+        new_status: mappedStatus,
+        notes: noteParts.join(' | '),
+        updated_by: actorId,
+      });
+
+    if (statusErr) {
+      return { success: false, error: statusErr.message };
+    }
+
+    return {
+      success: true,
+      mediaUrl,
+      newStatus: mappedStatus,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Failed to submit proximity verification update',
+    };
   }
 }

@@ -202,14 +202,18 @@ export interface SubscribeIssuesRealtimeOptions {
   supabaseClient?: SupabaseClient;
   onPayload: (payload: RealtimeIssuePayload) => void;
   onEnrichedIssue?: (issue: Issue) => void;
+  onChildRecordInsert?: (info: {
+    table: 'status_updates' | 'media';
+    issueId: string;
+  }) => void;
   onStatusChange?: (status: RealtimeConnectionStatus) => void;
   fetchFullIssue?: (id: string) => Promise<Issue | null>;
 }
 
 /**
- * Subscribes to Supabase Realtime postgres_changes (INSERT, UPDATE, DELETE) on public.issues.
- * Automatically triggers full relational enrichment (media, assets, authorities) after INSERT/UPDATE
- * and returns a clean unsubscribe handler for React useEffect cleanup.
+ * Subscribes to Supabase Realtime postgres_changes (INSERT, UPDATE, DELETE) on public.issues,
+ * plus INSERT events on public.status_updates and public.media so citizen verification
+ * updates refresh existing issue timelines in real time.
  */
 export function subscribeToIssuesRealtime(
   options: SubscribeIssuesRealtimeOptions
@@ -217,6 +221,31 @@ export function subscribeToIssuesRealtime(
   const client = options.supabaseClient ?? createClient();
   const enrichIssue = options.fetchFullIssue ?? fetchIssueById;
   let active = true;
+
+  const refreshIssueById = (issueId: string) => {
+    if (!issueId || !options.onEnrichedIssue) return;
+    enrichIssue(issueId)
+      .then((fullIssue) => {
+        if (active && fullIssue) {
+          options.onEnrichedIssue?.(fullIssue);
+        }
+      })
+      .catch(() => {
+        // Keep current state if enrichment fails
+      });
+  };
+
+  const handleChildInsert = (
+    table: 'status_updates' | 'media',
+    rawPayload: unknown
+  ) => {
+    if (!active) return;
+    const p = rawPayload as { new?: Record<string, unknown> | null };
+    const issueId = p?.new?.issue_id ? String(p.new.issue_id) : '';
+    if (!issueId) return;
+    options.onChildRecordInsert?.({ table, issueId });
+    refreshIssueById(issueId);
+  };
 
   options.onStatusChange?.('CONNECTING');
 
@@ -244,21 +273,29 @@ export function subscribeToIssuesRealtime(
         if (
           (normalizedPayload.eventType === 'INSERT' ||
             normalizedPayload.eventType === 'UPDATE') &&
-          normalizedPayload.new?.id &&
-          options.onEnrichedIssue
+          normalizedPayload.new?.id
         ) {
-          const issueId = String(normalizedPayload.new.id);
-          enrichIssue(issueId)
-            .then((fullIssue) => {
-              if (active && fullIssue) {
-                options.onEnrichedIssue?.(fullIssue);
-              }
-            })
-            .catch(() => {
-              // Keep optimistically hydrated row if enrichment fails
-            });
+          refreshIssueById(String(normalizedPayload.new.id));
         }
       }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'status_updates',
+      },
+      (rawPayload: unknown) => handleChildInsert('status_updates', rawPayload)
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'media',
+      },
+      (rawPayload: unknown) => handleChildInsert('media', rawPayload)
     )
     .subscribe((status: string) => {
       if (!active) return;

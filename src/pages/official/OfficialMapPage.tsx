@@ -72,6 +72,7 @@ export function OfficialMapPage() {
       },
       onEnrichedIssue: (fullIssue) => {
         setIssues((prev) => prev.map((item) => (item.id === fullIssue.id ? fullIssue : item)));
+        setSelectedIssue((prev) => (prev?.id === fullIssue.id ? fullIssue : prev));
       },
     });
 

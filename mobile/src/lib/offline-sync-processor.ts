@@ -16,6 +16,7 @@ import {
   createIssue,
   queueOutboxNotice,
   routeIssueToAuthority,
+  submitExistingIssueVerificationUpdate,
   uploadMediaFromUri,
 } from '@/lib/data-service';
 import {
@@ -29,6 +30,7 @@ import {
   Authority,
   Issue,
   OfflineDraftRecord,
+  OfflineIssueUpdateRecord,
 } from '@/types';
 
 export interface OfflineSyncDeps {
@@ -166,4 +168,34 @@ export async function processOfflineDraft(
     uploadedUrl: uploadRes.publicUrl || null,
     issue: createRes.issue,
   };
+}
+
+/**
+ * Processes a queued citizen proximity photo verification update on an existing
+ * issue once network connectivity returns. Strictly writes to `public.media` and
+ * `public.status_updates` (never inserts into `public.issues`).
+ */
+export async function processOfflineIssueUpdate(
+  record: OfflineIssueUpdateRecord,
+  deps?: {
+    submitUpdate?: typeof submitExistingIssueVerificationUpdate;
+  }
+): Promise<{ mediaUrl?: string | null }> {
+  const submitFn = deps?.submitUpdate ?? submitExistingIssueVerificationUpdate;
+
+  const res = await submitFn({
+    issueId: record.issueId,
+    currentStatus: record.currentStatus,
+    assessment: record.assessment,
+    comment: record.comment,
+    photoUri: record.photoUri,
+    lat: record.lat,
+    lng: record.lng,
+  });
+
+  if (!res.success) {
+    throw new Error(res.error || 'Failed to sync verification update');
+  }
+
+  return { mediaUrl: res.mediaUrl ?? null };
 }
