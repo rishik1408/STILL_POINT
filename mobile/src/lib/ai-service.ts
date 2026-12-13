@@ -149,8 +149,215 @@ function isValidVerdict(value: unknown): value is AuditVerdict {
   return (
     value === 'Resolved' ||
     value === 'Partially Patched' ||
-    value === 'Unresolved'
+    value === 'Unresolved' ||
+    value === 'Invalid Evidence'
   );
+}
+
+const STRICT_TRIAGE_PROMPT_SCHEMA = `STEP 1 GATEKEEPER (MANDATORY):
+First verify whether the image genuinely depicts OUTDOOR PUBLIC CIVIC INFRASTRUCTURE or a public utility defect (roads, footpaths, streetlights, drains, bus shelters/benches, traffic or civic signage, public waste, overbridges, or pedestrian railings).
+Explicitly REJECT random photos, brand logos, indoor personal items, selfies, documents, pets, or computer/mobile screenshots.
+If rejected, NEVER force-classify into "Pothole" — set "is_public_infrastructure": false, provide a clear "rejection_reason", and set "detections": [].
+
+Respond ONLY with valid JSON:
+{
+  "is_public_infrastructure": boolean,
+  "relevance_confidence": number between 0.0 and 1.0,
+  "rejection_reason": "Empty string if valid public infrastructure, otherwise concise reason for rejection",
+  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
+  "severity": 1 | 2 | 3 | 4,
+  "confidence": number between 0.5 and 0.99,
+  "description": "Concise civil engineering summary matching the visible defect, or reason image is unrelated",
+  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
+  "suggested_action": "Prescribed civil repair action for this specific defect",
+  "detections": [{ "label": "pothole", "confidence": 0.94, "severity": 4 }]
+}`;
+
+const STRICT_AUDIT_SYSTEM_PROMPT = `You are the STILL POINT AI Repair Auditor.
+STEP 1 LOCATION & SUBJECT CHECK (MANDATORY):
+First verify that BOTH the Before image and the After image depict the SAME physical outdoor location and public infrastructure asset.
+If the After image is unrelated (e.g., webpage screenshot, chart, brand logo, indoor personal item, selfie, or a completely different object/scene), NEVER hallucinate matching features — immediately return "is_related": false, "verdict": "Invalid Evidence", and a clear explanation.
+
+Respond ONLY in valid JSON:
+{
+  "is_related": boolean,
+  "verdict": "Resolved" | "Partially Patched" | "Unresolved" | "Invalid Evidence",
+  "confidence": number between 0.0 and 0.99,
+  "rejection_reason": "Empty string when related, otherwise clear explanation of why the evidence is invalid or unrelated",
+  "reasoning": "Technical comparison of before condition vs completed repair, or explanation of unrelated/mismatched evidence",
+  "recommendations": "Closure recommendation, remedial action, or request for matching site photo"
+}`;
+
+function normalizeTriageParsed(
+  parsed: Record<string, unknown>,
+  options: {
+    provider: AIReportResult['provider'];
+    visionModel: string;
+    source: DefectDetection['source'];
+    defaultSummary: string;
+    defaultAction: string;
+  }
+): AIReportResult {
+  const isPublicInfra = parsed.is_public_infrastructure !== false;
+  const rawConf = Number(parsed.confidence);
+  const confidence =
+    Number.isFinite(rawConf) && rawConf >= 0 && rawConf <= 1
+      ? rawConf
+      : isPublicInfra
+        ? 0.92
+        : 0.95;
+  const rawRelConf = Number(parsed.relevance_confidence);
+  const relevanceConfidence =
+    Number.isFinite(rawRelConf) && rawRelConf >= 0 && rawRelConf <= 1
+      ? rawRelConf
+      : confidence;
+
+  const rejectionReason =
+    typeof parsed.rejection_reason === 'string' && parsed.rejection_reason.trim()
+      ? parsed.rejection_reason.trim()
+      : null;
+
+  if (!isPublicInfra) {
+    const reasonText =
+      rejectionReason ||
+      (typeof parsed.description === 'string' && parsed.description.trim()) ||
+      'Uploaded image does not depict outdoor public civic infrastructure or a municipal utility defect.';
+
+    return {
+      defect_category: isValidCategory(parsed.defect_category)
+        ? parsed.defect_category
+        : 'Pothole',
+      severity: 1,
+      confidence,
+      technical_summary: reasonText,
+      description: reasonText,
+      repair_urgency: 'Standard (SLA 30 Days)',
+      suggested_action:
+        'Capture a clear outdoor photo of the affected public infrastructure asset.',
+      detections: [],
+      is_public_infrastructure: false,
+      relevance_confidence: relevanceConfidence,
+      rejection_reason: reasonText,
+      vision_model: options.visionModel,
+      provider: options.provider,
+    };
+  }
+
+  const sevNum = Number(parsed.severity);
+  const severity =
+    Number.isFinite(sevNum) && sevNum >= 1 && sevNum <= 4 ? Math.round(sevNum) : 3;
+  const category: DefectCategory = isValidCategory(parsed.defect_category)
+    ? parsed.defect_category
+    : 'Pothole';
+  const summary =
+    typeof parsed.description === 'string' && parsed.description.trim()
+      ? parsed.description.trim()
+      : options.defaultSummary;
+
+  const detections: DefectDetection[] = Array.isArray(parsed.detections)
+    ? (parsed.detections as Array<Record<string, unknown>>)
+        .filter((d) => d && typeof d.label === 'string')
+        .map((d) => {
+          const mapped = mapUrbanLabelToCategory(String(d.label));
+          const detSev = Number(d.severity);
+          return {
+            label: String(d.label),
+            mapped_category: mapped.category,
+            confidence: Math.min(
+              0.99,
+              Math.max(0.2, Number(d.confidence ?? confidence))
+            ),
+            severity:
+              Number.isFinite(detSev) && detSev >= 1 && detSev <= 4
+                ? Math.round(detSev)
+                : mapped.severity,
+            source: options.source,
+          };
+        })
+    : [
+        {
+          label: category.toLowerCase(),
+          mapped_category: category,
+          confidence,
+          severity,
+          source: options.source,
+        },
+      ];
+
+  return {
+    defect_category: category,
+    severity,
+    confidence,
+    technical_summary: summary,
+    description: summary,
+    repair_urgency:
+      typeof parsed.repair_urgency === 'string' && parsed.repair_urgency.trim()
+        ? parsed.repair_urgency
+        : severity >= 3
+          ? 'High (SLA 14 Days)'
+          : 'Standard (SLA 30 Days)',
+    suggested_action:
+      typeof parsed.suggested_action === 'string' && parsed.suggested_action.trim()
+        ? parsed.suggested_action
+        : options.defaultAction,
+    detections,
+    is_public_infrastructure: true,
+    relevance_confidence: relevanceConfidence,
+    rejection_reason: null,
+    vision_model: options.visionModel,
+    provider: options.provider,
+  };
+}
+
+function normalizeAuditParsed(
+  parsed: Record<string, unknown>,
+  provider: string
+): AIAuditResult {
+  const explicitlyUnrelated = parsed.is_related === false;
+  const rawVerdict = parsed.verdict;
+  const verdict: AuditVerdict =
+    explicitlyUnrelated || rawVerdict === 'Invalid Evidence'
+      ? 'Invalid Evidence'
+      : isValidVerdict(rawVerdict)
+        ? rawVerdict
+        : 'Resolved';
+  const isRelated = !explicitlyUnrelated && verdict !== 'Invalid Evidence';
+  const rawConf = Number(parsed.confidence);
+  const confidence =
+    Number.isFinite(rawConf) && rawConf >= 0 && rawConf <= 1 ? rawConf : 0.94;
+  const rejectionReason =
+    typeof parsed.rejection_reason === 'string' && parsed.rejection_reason.trim()
+      ? parsed.rejection_reason.trim()
+      : !isRelated
+        ? 'Uploaded repair image does not depict the same outdoor public infrastructure site.'
+        : null;
+  const reasoning =
+    (typeof parsed.reasoning === 'string' && parsed.reasoning.trim()) ||
+    rejectionReason ||
+    'Comparison completed against baseline infrastructure record.';
+  const recommendations =
+    typeof parsed.recommendations === 'string' && parsed.recommendations.trim()
+      ? parsed.recommendations.trim()
+      : !isRelated
+        ? 'Reject evidence and capture an on-site repair photo matching the reported asset.'
+        : verdict === 'Resolved'
+          ? 'Authorize ticket closure and log into Ward maintenance registry.'
+          : 'Schedule follow-up remediation and re-inspection.';
+
+  return {
+    verdict,
+    confidence,
+    reasoning,
+    recommendations,
+    is_related: isRelated,
+    rejection_reason: rejectionReason,
+    requires_human_review:
+      !isRelated ||
+      confidence < 0.85 ||
+      verdict === 'Partially Patched' ||
+      verdict === 'Unresolved',
+    provider,
+  };
 }
 
 /**
@@ -361,21 +568,9 @@ export async function callGeminiVisionFallback(
 
   const parts: Array<Record<string, unknown>> = [
     {
-      text: `You are the STILL POINT civil engineering Vision inspector for Bengaluru (BBMP). Carefully inspect the attached photo and read the citizen's note at Lat ${input.lat}, Lng ${input.lng}. Citizen note: "${input.userNotes || 'None'}".
-Base your classification, severity, and technical summary strictly on the defect actually visible in the photo and described in the citizen's note—do not guess an unrelated defect.
-Detect any defects matching these open-vocabulary labels: ${URBAN_DEFECT_LABELS.join(', ')}.
-Return ONLY valid JSON:
-{
-  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
-  "severity": 1 | 2 | 3 | 4,
-  "confidence": number between 0.5 and 0.99,
-  "description": "Concise civil engineering technical summary matching the visible defect",
-  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair action for this specific defect",
-  "detections": [
-    { "label": "pothole", "confidence": 0.92, "severity": 4 }
-  ]
-}`,
+      text: `You are the STILL POINT civil engineering Vision inspector for Bengaluru (BBMP). Inspect the attached photo and citizen note at Lat ${input.lat}, Lng ${input.lng}. Citizen note: "${input.userNotes || 'None'}".
+Detect defects matching these open-vocabulary labels: ${URBAN_DEFECT_LABELS.join(', ')}.
+${STRICT_TRIAGE_PROMPT_SCHEMA}`,
     },
   ];
 
@@ -413,73 +608,13 @@ Return ONLY valid JSON:
 
     const parsed = parseModelJson(text);
     if (!parsed) return null;
-    const summary =
-      typeof parsed.description === 'string' && parsed.description.trim()
-        ? parsed.description.trim()
-        : 'Infrastructure surface defect identified by Gemini Vision.';
-    const sevNum = Number(parsed.severity);
-    const severity =
-      Number.isFinite(sevNum) && sevNum >= 1 && sevNum <= 4 ? Math.round(sevNum) : 3;
-    const category: DefectCategory = isValidCategory(parsed.defect_category)
-      ? parsed.defect_category
-      : 'Pothole';
-    const confidence =
-      Number.isFinite(Number(parsed.confidence)) &&
-      Number(parsed.confidence) >= 0 &&
-      Number(parsed.confidence) <= 1
-        ? Number(parsed.confidence)
-        : 0.9;
-
-    const detections: DefectDetection[] = Array.isArray(parsed.detections)
-      ? (parsed.detections as Array<Record<string, unknown>>)
-          .filter((d) => d && typeof d.label === 'string')
-          .map((d) => {
-            const mapped = mapUrbanLabelToCategory(String(d.label));
-            const detSev = Number(d.severity);
-            return {
-              label: String(d.label),
-              mapped_category: mapped.category,
-              confidence: Math.min(
-                0.99,
-                Math.max(0.2, Number(d.confidence ?? confidence))
-              ),
-              severity:
-                Number.isFinite(detSev) && detSev >= 1 && detSev <= 4
-                  ? Math.round(detSev)
-                  : mapped.severity,
-              source: 'gemini_vision' as const,
-            };
-          })
-      : [
-          {
-            label: category.toLowerCase(),
-            mapped_category: category,
-            confidence,
-            severity,
-            source: 'gemini_vision',
-          },
-        ];
-
-    return {
-      defect_category: category,
-      severity,
-      confidence,
-      technical_summary: summary,
-      description: summary,
-      repair_urgency:
-        typeof parsed.repair_urgency === 'string' && parsed.repair_urgency.trim()
-          ? parsed.repair_urgency
-          : severity >= 3
-            ? 'High (SLA 14 Days)'
-            : 'Standard (SLA 30 Days)',
-      suggested_action:
-        typeof parsed.suggested_action === 'string' && parsed.suggested_action.trim()
-          ? parsed.suggested_action
-          : 'Dispatch BBMP ward maintenance crew for repair.',
-      detections,
-      vision_model: 'gemini-3.5-flash-lite',
+    return normalizeTriageParsed(parsed, {
       provider: 'gemini_vision',
-    };
+      visionModel: 'gemini-3.5-flash-lite',
+      source: 'gemini_vision',
+      defaultSummary: 'Infrastructure surface defect identified by Gemini Vision.',
+      defaultAction: 'Dispatch BBMP ward maintenance crew for repair.',
+    });
   } catch {
     return null;
   } finally {
@@ -584,16 +719,8 @@ export async function analyzeDefectPhoto(
           messages: [
             {
               role: 'system',
-              content: `You are an expert civil engineering Vision Transformer inspector for STILL POINT (Bengaluru BBMP). Base your output strictly on the attached photo and the citizen's text note—do not substitute unrelated defects. Respond ONLY with valid JSON:
-{
-  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
-  "severity": 1 | 2 | 3 | 4,
-  "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary matching the actual photo and note",
-  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology matching the detected defect",
-  "detections": [{ "label": "pothole", "confidence": 0.94, "severity": 4 }]
-}`,
+              content: `You are an expert civil engineering Vision Transformer inspector for STILL POINT (Bengaluru BBMP). Base your output strictly on the attached photo and the citizen's text note—do not substitute unrelated defects.
+${STRICT_TRIAGE_PROMPT_SCHEMA}`,
             },
             {
               role: 'user',
@@ -610,66 +737,13 @@ export async function analyzeDefectPhoto(
         const content = json.choices?.[0]?.message?.content;
         const parsed = content ? parseModelJson(content) : null;
         if (parsed) {
-          const summary =
-            typeof parsed.description === 'string' && parsed.description.trim()
-              ? parsed.description.trim()
-              : 'Surface asphalt cratering with structural aggregate breakdown.';
-          const sevNum = Number(parsed.severity);
-          const severity =
-            Number.isFinite(sevNum) && sevNum >= 1 && sevNum <= 4 ? Math.round(sevNum) : 3;
-          const category: DefectCategory = isValidCategory(parsed.defect_category)
-            ? parsed.defect_category
-            : 'Pothole';
-          const confidence =
-            Number.isFinite(Number(parsed.confidence)) &&
-            Number(parsed.confidence) >= 0 &&
-            Number(parsed.confidence) <= 1
-              ? Number(parsed.confidence)
-              : 0.94;
-
-          const detections: DefectDetection[] = Array.isArray(parsed.detections)
-            ? (parsed.detections as Array<Record<string, unknown>>)
-                .filter((d) => d && typeof d.label === 'string')
-                .map((d) => {
-                  const mapped = mapUrbanLabelToCategory(String(d.label));
-                  return {
-                    label: String(d.label),
-                    mapped_category: mapped.category,
-                    confidence: Number(d.confidence ?? confidence),
-                    severity: Number(d.severity ?? mapped.severity),
-                    source: 'qwen3_vl' as const,
-                  };
-                })
-            : [
-                {
-                  label: category.toLowerCase(),
-                  mapped_category: category,
-                  confidence,
-                  severity,
-                  source: 'qwen3_vl',
-                },
-              ];
-
-          return {
-            defect_category: category,
-            severity,
-            confidence,
-            technical_summary: summary,
-            description: summary,
-            repair_urgency:
-              typeof parsed.repair_urgency === 'string' && parsed.repair_urgency.trim()
-                ? parsed.repair_urgency
-                : severity >= 3
-                  ? 'High (SLA 14 Days)'
-                  : 'Standard (SLA 30 Days)',
-            suggested_action:
-              typeof parsed.suggested_action === 'string' && parsed.suggested_action.trim()
-                ? parsed.suggested_action
-                : 'Bituminous cold-mix tack coat and asphalt compaction.',
-            detections,
-            vision_model: 'qwen/qwen3.8-27b',
+          return normalizeTriageParsed(parsed, {
             provider: 'groq',
-          };
+            visionModel: 'qwen/qwen3.8-27b',
+            source: 'qwen3_vl',
+            defaultSummary: 'Surface asphalt cratering with structural aggregate breakdown.',
+            defaultAction: 'Bituminous cold-mix tack coat and asphalt compaction.',
+          });
         }
       }
     } catch {
@@ -799,6 +873,9 @@ export async function analyzeDefectPhoto(
     repair_urgency: severity >= 3 ? 'High (SLA 14 Days)' : 'Standard (SLA 30 Days)',
     suggested_action: suggested,
     detections,
+    is_public_infrastructure: true,
+    relevance_confidence: 0.9,
+    rejection_reason: null,
     vision_model: 'bbmp-engineering-heuristics',
     provider: 'deterministic_engine',
   };
@@ -845,13 +922,7 @@ export async function auditRepairPair(
           messages: [
             {
               role: 'system',
-              content: `You are the STILL POINT AI Repair Auditor. Verify whether the municipal repair work has solved the infrastructure defect. Respond ONLY in valid JSON:
-{
-  "verdict": "Resolved" | "Partially Patched" | "Unresolved",
-  "confidence": number between 0.85 and 0.99,
-  "reasoning": "Technical comparison of before condition vs completed repair",
-  "recommendations": "Closure recommendation or remedial actions"
-}`,
+              content: STRICT_AUDIT_SYSTEM_PROMPT,
             },
             {
               role: 'user',
@@ -868,30 +939,7 @@ export async function auditRepairPair(
         const content = json.choices?.[0]?.message?.content;
         const parsed = content ? parseModelJson(content) : null;
         if (parsed) {
-          const verdict: AuditVerdict = isValidVerdict(parsed.verdict)
-            ? parsed.verdict
-            : 'Resolved';
-          const confidence =
-            Number.isFinite(Number(parsed.confidence)) &&
-            Number(parsed.confidence) >= 0 &&
-            Number(parsed.confidence) <= 1
-              ? Number(parsed.confidence)
-              : 0.96;
-
-          return {
-            verdict,
-            confidence,
-            reasoning:
-              typeof parsed.reasoning === 'string' && parsed.reasoning.trim()
-                ? parsed.reasoning.trim()
-                : 'Surface restoration completed with level asphalt flush to surrounding pavement.',
-            recommendations:
-              typeof parsed.recommendations === 'string' && parsed.recommendations.trim()
-                ? parsed.recommendations.trim()
-                : 'Authorize ticket closure and log into Ward maintenance registry.',
-            requires_human_review: confidence < 0.85 || verdict === 'Partially Patched',
-            provider: 'groq',
-          };
+          return normalizeAuditParsed(parsed, 'groq');
         }
       }
     } catch {
@@ -908,6 +956,8 @@ export async function auditRepairPair(
       'Geometric comparison of the repair photo against the initial baseline demonstrates full reinstatement of the pavement cross-section. Void volume filled with dense bituminous macadam and compacted flush to grade with minimal edge joint seam.',
     recommendations:
       'Verification criteria satisfied. Authorize closure of ticket and update Municipal Ward performance metrics.',
+    is_related: true,
+    rejection_reason: null,
     requires_human_review: false,
     provider: 'deterministic_engine',
   };

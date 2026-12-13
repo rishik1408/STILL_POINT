@@ -71,6 +71,7 @@ export interface EnqueueOfflineIssueUpdateInput {
   currentStatus: IssueStatus;
   assessment: ProximityAssessment;
   comment?: string;
+  aiOverride?: boolean;
   photoUri: string;
   lat: number | null;
   lng: number | null;
@@ -83,6 +84,7 @@ interface RawIssueUpdateRow {
   current_status: string;
   assessment: string;
   comment: string;
+  ai_override?: number | null;
   photo_uri: string;
   lat: number | null;
   lng: number | null;
@@ -140,6 +142,7 @@ function mapRowToIssueUpdate(row: RawIssueUpdateRow): OfflineIssueUpdateRecord {
     currentStatus: (row.current_status as IssueStatus) || 'Reported',
     assessment: (row.assessment as ProximityAssessment) || 'Still unresolved',
     comment: row.comment || '',
+    aiOverride: row.ai_override === 1,
     photoUri: row.photo_uri,
     lat: row.lat,
     lng: row.lng,
@@ -231,6 +234,7 @@ export class OfflineQueueService {
             current_status TEXT NOT NULL,
             assessment TEXT NOT NULL,
             comment TEXT NOT NULL DEFAULT '',
+            ai_override INTEGER NOT NULL DEFAULT 0,
             photo_uri TEXT NOT NULL,
             lat REAL,
             lng REAL,
@@ -242,20 +246,17 @@ export class OfflineQueueService {
           );
         `);
 
-        // Backwards-compatible column migration for pre-existing local SQLite databases
-        try {
-          await db.execAsync(
-            `ALTER TABLE offline_drafts ADD COLUMN address TEXT NOT NULL DEFAULT 'Address pending sync';`
-          );
-        } catch {
-          // Column already exists
-        }
-        try {
-          await db.execAsync(
-            `ALTER TABLE offline_drafts ADD COLUMN address_pending INTEGER NOT NULL DEFAULT 1;`
-          );
-        } catch {
-          // Column already exists
+        // Backwards-compatible column migrations for pre-existing local SQLite databases
+        for (const ddl of [
+          `ALTER TABLE offline_drafts ADD COLUMN address TEXT NOT NULL DEFAULT 'Address pending sync';`,
+          `ALTER TABLE offline_drafts ADD COLUMN address_pending INTEGER NOT NULL DEFAULT 1;`,
+          `ALTER TABLE offline_issue_updates ADD COLUMN ai_override INTEGER NOT NULL DEFAULT 0;`,
+        ]) {
+          try {
+            await db.execAsync(ddl);
+          } catch {
+            // Column already exists
+          }
         }
 
         return db;
@@ -398,12 +399,13 @@ export class OfflineQueueService {
 
     const result = await db.runAsync(
       `INSERT INTO offline_issue_updates
-        (issue_id, current_status, assessment, comment, photo_uri, lat, lng, timestamp, synced, sync_status, last_error, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending', NULL, ?)`,
+        (issue_id, current_status, assessment, comment, ai_override, photo_uri, lat, lng, timestamp, synced, sync_status, last_error, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending', NULL, ?)`,
       input.issueId,
       input.currentStatus,
       input.assessment,
       comment,
+      input.aiOverride ? 1 : 0,
       persistedUri,
       input.lat,
       input.lng,
@@ -417,6 +419,7 @@ export class OfflineQueueService {
       currentStatus: input.currentStatus,
       assessment: input.assessment,
       comment,
+      aiOverride: Boolean(input.aiOverride),
       photoUri: persistedUri,
       lat: input.lat,
       lng: input.lng,

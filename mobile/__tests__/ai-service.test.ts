@@ -279,4 +279,84 @@ describe('STILL POINT Vision Transformer & AI Service (Bengaluru BBMP)', () => {
     expect(busNotice.body).toContain('Commuters forced to walk near open drop.');
     expect(busNotice.body).toContain('Peenya Metro Foot Over Bridge');
   });
+
+  it('rejects non-infrastructure photos via Step 1 Gatekeeper without forcing Pothole classification', async () => {
+    const mockFetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                is_public_infrastructure: false,
+                relevance_confidence: 0.96,
+                rejection_reason: 'Image shows a brand logo screenshot rather than outdoor public infrastructure.',
+                defect_category: 'Pothole',
+                severity: 1,
+                confidence: 0.96,
+                description: 'Brand logo graphic on screen.',
+                detections: [{ label: 'pothole', confidence: 0.2, severity: 1 }],
+              }),
+            },
+          },
+        ],
+      }),
+    });
+
+    const result = await analyzeDefectPhoto(
+      {
+        imageBase64: 'bG9nbw==',
+        lat: 12.9716,
+        lng: 77.5946,
+      },
+      {
+        hfApiKey: '',
+        groqApiKey: 'gsk_test_gatekeeper',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }
+    );
+
+    expect(result.is_public_infrastructure).toBe(false);
+    expect(result.rejection_reason).toContain('brand logo');
+    expect(result.detections).toEqual([]);
+  });
+
+  it('flags unrelated before/after audit photos as Invalid Evidence instead of Resolved', async () => {
+    const mockFetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                is_related: false,
+                verdict: 'Invalid Evidence',
+                confidence: 0.98,
+                rejection_reason: 'After image is a webpage screenshot unrelated to the road baseline.',
+                reasoning: 'The submitted After image shows UI text rather than an outdoor roadway.',
+                recommendations: 'Upload an on-site photograph matching the reported street.',
+              }),
+            },
+          },
+        ],
+      }),
+    });
+
+    const audit = await auditRepairPair(
+      {
+        beforeUrl: 'https://example.com/road-before.jpg',
+        afterUrl: 'https://example.com/webpage-screenshot.png',
+        defectCategory: 'Pothole',
+      },
+      {
+        groqApiKey: 'gsk_test_audit',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }
+    );
+
+    expect(audit.is_related).toBe(false);
+    expect(audit.verdict).toBe('Invalid Evidence');
+    expect(audit.requires_human_review).toBe(true);
+    expect(audit.rejection_reason).toContain('webpage screenshot');
+  });
 });

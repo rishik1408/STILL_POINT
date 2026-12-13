@@ -46,4 +46,13 @@ describe('CARTO Basemaps API Key & Leaflet Fallback', () => {
       /^https:\/\/tile\.openstreetmap\.org\/16\/\d+\/\d+\.png$/
     );
   });
+
+  it('includes live pulsing blue user location marker and recenter handlers in Leaflet HTML', () => {
+    const html = buildLeafletMapHtml([12.9716, 77.5946], 12, 'test_key');
+
+    expect(html).toContain('window.updateUserLocation');
+    expect(html).toContain('window.centerOnUser');
+    expect(html).toContain('.sp-user-pulse');
+    expect(html).toContain('#2563EB');
+  });
 });

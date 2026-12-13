@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Card, Input, Select, Badge, Button, Spinner, SeverityBadge } from '@/components/ui/shared';
 import { fetchAssets, fetchIssues } from '@/lib/data-service';
 import { applyRealtimeIssueEvent, subscribeToIssuesRealtime } from '@/lib/realtime-issues';
+import { resolvePublicUrl } from '@/lib/utils';
 import { MOCK_ASSETS, MOCK_ISSUES } from '@/lib/mock-data';
 import { Asset, Issue } from '@/types';
 import {
@@ -321,7 +322,7 @@ export function AssetRegistryPage() {
                               )}
                               {asset.photo_url && (
                                 <img
-                                  src={asset.photo_url}
+                                  src={resolvePublicUrl(asset.photo_url)}
                                   alt={asset.name}
                                   className="w-12 h-9 object-cover rounded-lg border border-[#E4E0D6] shrink-0"
                                 />
@@ -450,7 +451,7 @@ export function AssetRegistryPage() {
                                           className="p-3.5 rounded-xl bg-white border border-[#E4E0D6] hover:border-[#C58A66] transition-all cursor-pointer flex gap-3 shadow-xs"
                                         >
                                           <img
-                                            src={photoUrl}
+                                            src={resolvePublicUrl(photoUrl)}
                                             alt={issue.category}
                                             className="w-18 h-18 object-cover rounded-lg border border-[#E4E0D6] shrink-0"
                                           />
@@ -550,7 +551,7 @@ export function AssetRegistryPage() {
                   >
                     <div className="flex items-start gap-4">
                       <img
-                        src={photoUrl}
+                        src={resolvePublicUrl(photoUrl)}
                         alt={issue.category}
                         className="w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-xl border border-[#E4E0D6] shrink-0"
                       />
@@ -674,11 +675,11 @@ export function AssetRegistryPage() {
                   Before Photo (Citizen Evidence)
                 </span>
                 <img
-                  src={
+                  src={resolvePublicUrl(
                     selectedIssueDetail.media?.[0]?.file_url ||
-                    selectedIssueDetail.asset?.photo_url ||
-                    '/images/bengaluru/bengaluru-road-potholes.jpg'
-                  }
+                      selectedIssueDetail.asset?.photo_url ||
+                      '/images/bengaluru/bengaluru-road-potholes.jpg'
+                  )}
                   alt="Defect"
                   className="w-full h-48 object-cover rounded-xl border border-[#E4E0D6]"
                 />
@@ -690,7 +691,7 @@ export function AssetRegistryPage() {
                     After Photo (Crew Repair Work)
                   </span>
                   <img
-                    src={selectedIssueDetail.media[1].file_url}
+                    src={resolvePublicUrl(selectedIssueDetail.media[1].file_url)}
                     alt="Repaired"
                     className="w-full h-48 object-cover rounded-xl border border-[#E4E0D6]"
                   />

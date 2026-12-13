@@ -175,6 +175,32 @@ export async function fileToCompressedBase64(
   });
 }
 
+export function resolvePublicUrl(url?: string | null): string {
+  if (!url) return '';
+  if (
+    url.startsWith('http://') ||
+    url.startsWith('https://') ||
+    url.startsWith('data:') ||
+    url.startsWith('blob:')
+  ) {
+    return url;
+  }
+
+  let base = '/';
+  try {
+    const metaBase = (import.meta as unknown as { env?: { BASE_URL?: string } })?.env?.BASE_URL;
+    if (typeof metaBase === 'string' && metaBase.length > 0) {
+      base = metaBase;
+    }
+  } catch {
+    // Non-Vite test fallback
+  }
+
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  const trimmedPath = url.startsWith('/') ? url.slice(1) : url;
+  return `${normalizedBase}${trimmedPath}`;
+}
+
 /**
  * Fetches a local/same-origin image URL in the browser and converts it to compressed base64 Data URL
  * so multimodal AI vision models can inspect bundled Bengaluru photos directly.
@@ -189,7 +215,7 @@ export async function imageUrlToCompressedBase64(
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return null;
 
   try {
-    const res = await fetch(url);
+    const res = await fetch(resolvePublicUrl(url));
     if (!res.ok) return null;
     const blob = await res.blob();
     if (!blob || blob.size === 0) return null;

@@ -13,7 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { MapPin, X } from 'lucide-react-native';
+import { Camera, MapPin, Navigation, X } from 'lucide-react-native';
 import { Button, SeverityBadge, StatusBadge } from '@/components/ui';
 import { resolveImageSource } from '@/lib/bengaluru-images';
 import { formatDateTime, getSLAStatus } from '@/lib/utils';
@@ -33,6 +33,10 @@ interface AssetDetailSheetProps {
   issue: Issue | null;
   asset: Asset | null;
   onReportNearby?: () => void;
+  onNavigateToDefect?: (lat: number, lng: number, issue?: Issue | null) => void;
+  onUpdateDefect?: (issue: Issue) => void;
+  canUpdateDefect?: boolean;
+  distanceMeters?: number | null;
 }
 
 export function AssetDetailSheet({
@@ -41,6 +45,10 @@ export function AssetDetailSheet({
   issue,
   asset,
   onReportNearby,
+  onNavigateToDefect,
+  onUpdateDefect,
+  canUpdateDefect = false,
+  distanceMeters = null,
 }: AssetDetailSheetProps) {
   if (!issue && !asset) return null;
 
@@ -236,17 +244,57 @@ export function AssetDetailSheet({
             ) : null}
           </ScrollView>
 
-          {onReportNearby ? (
+          {typeof lat === 'number' && typeof lng === 'number' ||
+          onReportNearby ||
+          (issue && issue.status !== 'Verified Closed' && canUpdateDefect && onUpdateDefect) ? (
             <View style={styles.footer}>
-              <Button
-                title="Report Nearby"
-                variant="primary"
-                size="md"
-                onPress={() => {
-                  onClose();
-                  onReportNearby();
-                }}
-              />
+              {typeof distanceMeters === 'number' ? (
+                <Text style={styles.distanceCaption}>
+                  ~{Math.max(1, Math.round(distanceMeters))}m away
+                </Text>
+              ) : null}
+              <View style={styles.footerActions}>
+                {typeof lat === 'number' &&
+                typeof lng === 'number' &&
+                onNavigateToDefect ? (
+                  <Button
+                    title="Navigate to Defect"
+                    variant="outline"
+                    size="md"
+                    leftIcon={<Navigation size={15} color={COLORS.bark} />}
+                    onPress={() => onNavigateToDefect(lat, lng, issue)}
+                    style={styles.footerBtn}
+                  />
+                ) : null}
+
+                {issue &&
+                issue.status !== 'Verified Closed' &&
+                canUpdateDefect &&
+                onUpdateDefect ? (
+                  <Button
+                    title="Update Defect"
+                    variant="clay"
+                    size="md"
+                    leftIcon={<Camera size={15} color={COLORS.white} />}
+                    onPress={() => {
+                      onClose();
+                      onUpdateDefect(issue);
+                    }}
+                    style={styles.footerBtn}
+                  />
+                ) : onReportNearby ? (
+                  <Button
+                    title="Report Nearby"
+                    variant="primary"
+                    size="md"
+                    onPress={() => {
+                      onClose();
+                      onReportNearby();
+                    }}
+                    style={styles.footerBtn}
+                  />
+                ) : null}
+              </View>
             </View>
           ) : null}
         </View>
@@ -512,5 +560,19 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     borderTopWidth: 1,
     borderTopColor: COLORS.linen,
+    gap: 8,
+  },
+  distanceCaption: {
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.moss,
+  },
+  footerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  footerBtn: {
+    flex: 1,
   },
 });

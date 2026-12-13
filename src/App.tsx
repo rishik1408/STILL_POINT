@@ -24,6 +24,7 @@ import { UpdateProgressPage } from '@/pages/official/UpdateProgressPage';
 
 export function App() {
   const [isPwaModalOpen, setIsPwaModalOpen] = useState(false);
+  const routerBase = import.meta.env.BASE_URL.replace(/\/$/, '') || undefined;
   const {
     isInstallable,
     isInstalled,
@@ -34,7 +35,7 @@ export function App() {
   } = usePWAInstall();
 
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={routerBase}>
       <Routes>
         {/* Public Landing Page */}
         <Route

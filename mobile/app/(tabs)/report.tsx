@@ -25,8 +25,10 @@ import {
   Camera,
   CheckCircle2,
   CloudOff,
+  Lock,
   MapPin,
   RefreshCw,
+  Unlock,
   WifiOff,
 } from 'lucide-react-native';
 import {
@@ -60,6 +62,7 @@ import {
   offlineQueue,
 } from '@/lib/offline-queue';
 import { processOfflineDraft } from '@/lib/offline-sync-processor';
+import { evaluateSubmissionLock } from '@/lib/submission-guard';
 import {
   COLORS,
   DEFAULT_BBMP_AUTHORITY,
@@ -113,6 +116,7 @@ export default function ReportDefectScreen() {
   // Step 1: AI Triage, Verification, Zone Routing & Collapsible Notice
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiRawResult, setAiRawResult] = useState<AIReportResult | null>(null);
+  const [aiOverride, setAiOverride] = useState(false);
   const [stepError, setStepError] = useState<string | null>(null);
 
   const [verifiedCategory, setVerifiedCategory] = useState<DefectCategory>('Pothole');
@@ -350,6 +354,7 @@ export default function ReportDefectScreen() {
 
     setCurrentStep(1);
     setIsAnalyzing(true);
+    setAiOverride(false);
     setShowNoticeEditor(false);
     setNoticeCustomized(false);
 
@@ -484,7 +489,7 @@ export default function ReportDefectScreen() {
         media_url: uploadedUrl,
         media_stage: 'before',
         sla_due_at: slaDue,
-        initial_notes: citizenNote || 'Defect reported via mobile app.',
+        initial_notes: `${citizenNote || 'Defect reported via mobile app.'}${aiOverride ? ' [ai_override: true]' : ''}`.trim(),
         ai_raw_json: aiRawResult,
         human_final_json: {
           defect_category: verifiedCategory,
@@ -496,6 +501,7 @@ export default function ReportDefectScreen() {
           repair_urgency:
             verifiedSeverity >= 3 ? 'High (SLA 14 Days)' : 'Standard (SLA 30 Days)',
           ...(citizenNote.trim() ? { user_note: citizenNote.trim() } : {}),
+          ...(aiOverride ? { ai_override: true } : {}),
         },
       });
 
@@ -527,6 +533,7 @@ export default function ReportDefectScreen() {
     setPhotoUri(null);
     setCitizenNote('');
     setAiRawResult(null);
+    setAiOverride(false);
     setStepError(null);
     setOfflineSavedBanner(null);
     setShowCoordsEditor(false);
@@ -874,21 +881,73 @@ export default function ReportDefectScreen() {
                 </View>
               ) : null}
 
-              <View style={styles.btnRow}>
-                <Button
-                  title="Back"
-                  variant="outline"
-                  onPress={() => setCurrentStep(0)}
-                  style={{ flex: 1 }}
-                />
-                <Button
-                  title="Submit"
-                  variant="primary"
-                  loading={isSubmitting}
-                  onPress={dispatchAndSubmit}
-                  style={{ flex: 2 }}
-                />
-              </View>
+              {(() => {
+                const lockState = evaluateSubmissionLock(aiRawResult, aiOverride);
+                const handleToggleLock = () => {
+                  if (aiOverride) {
+                    setAiOverride(false);
+                    return;
+                  }
+                  Alert.alert(
+                    'Override AI Check',
+                    'Override AI check and submit anyway?',
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Override',
+                        style: 'destructive',
+                        onPress: () => setAiOverride(true),
+                      },
+                    ]
+                  );
+                };
+
+                return (
+                  <>
+                    {lockState.isBlockedByAi ? (
+                      <View style={styles.aiBlockBanner}>
+                        <AlertCircle size={16} color={COLORS.danger} />
+                        <Text style={styles.aiBlockText}>
+                          {lockState.warningReason}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <View style={styles.btnRow}>
+                      <Button
+                        title="Back"
+                        variant="outline"
+                        onPress={() => setCurrentStep(0)}
+                        style={{ flex: 1 }}
+                      />
+                      {lockState.isBlockedByAi ? (
+                        <Pressable
+                          onPress={handleToggleLock}
+                          accessibilityLabel="Override AI submission lock"
+                          style={[
+                            styles.lockBtn,
+                            aiOverride && styles.lockBtnUnlocked,
+                          ]}
+                        >
+                          {aiOverride ? (
+                            <Unlock size={18} color={COLORS.clayText} />
+                          ) : (
+                            <Lock size={18} color={COLORS.danger} />
+                          )}
+                        </Pressable>
+                      ) : null}
+                      <Button
+                        title="Submit"
+                        variant="primary"
+                        disabled={lockState.isSubmitDisabled}
+                        loading={isSubmitting}
+                        onPress={dispatchAndSubmit}
+                        style={{ flex: 2 }}
+                      />
+                    </View>
+                  </>
+                );
+              })()}
             </View>
           )}
         </Card>
@@ -1317,8 +1376,41 @@ const styles = StyleSheet.create({
   },
   btnRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
     marginTop: 2,
+  },
+  aiBlockBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    backgroundColor: 'rgba(168, 72, 53, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(168, 72, 53, 0.32)',
+  },
+  aiBlockText: {
+    flex: 1,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.dangerText,
+  },
+  lockBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: 'rgba(168, 72, 53, 0.35)',
+    backgroundColor: 'rgba(168, 72, 53, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockBtnUnlocked: {
+    borderColor: COLORS.clay,
+    backgroundColor: 'rgba(197, 138, 102, 0.2)',
   },
   confirmCard: {
     alignItems: 'center',

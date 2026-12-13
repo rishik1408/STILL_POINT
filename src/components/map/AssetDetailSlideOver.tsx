@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Issue, Asset } from '@/types';
 import { SeverityBadge, StatusBadge, Button } from '@/components/ui/shared';
-import { formatDate, formatDateTime, getSLAStatus } from '@/lib/utils';
+import { formatDate, formatDateTime, getSLAStatus, resolvePublicUrl } from '@/lib/utils';
 import { Link } from 'react-router-dom';
 
 interface AssetDetailSlideOverProps {
@@ -64,7 +64,7 @@ export function AssetDetailSlideOver({
               <div className="grid grid-cols-2 gap-2.5">
                 {issue.media.map((m) => (
                   <div key={m.id} className="relative aspect-video rounded-xl overflow-hidden bg-[#E4E0D6] border border-[#E4E0D6]">
-                    <img src={m.file_url} alt={m.stage} className="w-full h-full object-cover" />
+                    <img src={resolvePublicUrl(m.file_url)} alt={m.stage} className="w-full h-full object-cover" />
                     <span className="absolute bottom-1.5 left-1.5 text-[9px] font-mono uppercase font-bold px-1.5 py-0.5 rounded bg-[#26302A]/80 text-[#F6F4EF]">
                       {m.stage}
                     </span>
@@ -78,7 +78,7 @@ export function AssetDetailSlideOver({
                 Infrastructure Site Reference
               </h4>
               <div className="relative aspect-video rounded-xl overflow-hidden bg-[#E4E0D6] border border-[#E4E0D6]">
-                <img src={currentAsset.photo_url} alt={currentAsset.name} className="w-full h-full object-cover" />
+                <img src={resolvePublicUrl(currentAsset.photo_url)} alt={currentAsset.name} className="w-full h-full object-cover" />
               </div>
             </div>
           ) : null}

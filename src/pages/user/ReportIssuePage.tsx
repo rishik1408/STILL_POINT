@@ -3,12 +3,27 @@ import { useNavigate } from 'react-router-dom';
 import { Card, Button, Input, Select, Textarea, StepIndicator, SeverityBadge } from '@/components/ui/shared';
 import { analyzeDefectPhoto, draftAuthorityNotice, getDefaultSuggestedAction } from '@/lib/ai-service';
 import { createIssue, routeIssueToAuthority, uploadMediaFile, findNearestAsset } from '@/lib/data-service';
+import { evaluateSubmissionLock } from '@/lib/submission-guard';
 import { AIReportResult, DefectCategory, Authority } from '@/types';
 import { DEFECT_CATEGORIES } from '@/lib/constants';
 import { MOCK_AUTHORITIES } from '@/lib/mock-data';
-import { Camera, Upload, MapPin, Sparkles, CheckCircle2, ShieldCheck, ArrowRight, ArrowLeft, Navigation, Crosshair, AlertCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  CheckCircle2,
+  Crosshair,
+  Lock,
+  MapPin,
+  Navigation,
+  ShieldCheck,
+  Sparkles,
+  Unlock,
+  Upload,
+} from 'lucide-react';
 import { useAuth } from '@/lib/hooks/use-auth';
-import { fileToCompressedBase64, imageUrlToCompressedBase64 } from '@/lib/utils';
+import { fileToCompressedBase64, imageUrlToCompressedBase64, resolvePublicUrl } from '@/lib/utils';
 
 // Verified Bengaluru Civic Defect Samples
 const REAL_SAMPLE_DEFECTS = [
@@ -83,6 +98,7 @@ export function ReportIssuePage() {
   // AI analysis state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiReport, setAiReport] = useState<AIReportResult | null>(null);
+  const [aiOverride, setAiOverride] = useState(false);
 
   // Ward routing & dynamic municipal notice state
   const [assignedAuthority, setAssignedAuthority] = useState<Authority | null>(MOCK_AUTHORITIES[0]);
@@ -254,6 +270,7 @@ export function ReportIssuePage() {
         userNotes: enrichedNotes,
       });
       setAiReport(result);
+      setAiOverride(false);
     } catch (err) {
       console.error('AI Triage error:', err);
     } finally {
@@ -309,11 +326,12 @@ export function ReportIssuePage() {
           technical_summary: summaryText,
           description: summaryText,
           ...(userNotes.trim() ? { user_note: userNotes.trim() } : {}),
+          ...(aiOverride ? { ai_override: true } : {}),
         },
         sla_due_at: slaDue,
         media_url: mediaUrl,
         media_stage: 'before',
-        initial_notes: userNotes,
+        initial_notes: `${userNotes}${aiOverride ? ' [ai_override: true]' : ''}`.trim(),
       });
 
       if (created.success && created.issue) {
@@ -379,7 +397,7 @@ export function ReportIssuePage() {
             {photoPreview ? (
               <div className="space-y-4">
                 <img
-                  src={photoPreview}
+                  src={resolvePublicUrl(photoPreview)}
                   alt="Selected defect"
                   className="max-h-64 mx-auto rounded-xl object-cover border border-[#E4E0D6] shadow-sm"
                 />
@@ -423,7 +441,7 @@ export function ReportIssuePage() {
                   }`}
                 >
                   <img
-                    src={sample.url}
+                    src={resolvePublicUrl(sample.url)}
                     alt={sample.name}
                     className="w-full h-24 object-cover rounded-lg mb-2"
                   />
@@ -661,20 +679,73 @@ export function ReportIssuePage() {
                 </p>
               </div>
 
+              {/* AI Relevance Warning Banner */}
+              {aiReport.is_public_infrastructure === false && (
+                <div className="p-4 rounded-xl bg-[#A84835]/10 border border-[#A84835]/30 flex items-start gap-2.5 text-xs text-[#702115]">
+                  <AlertCircle className="w-4 h-4 text-[#A84835] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-bold">Unrelated or Non-Infrastructure Photo Detected</p>
+                    <p>
+                      {aiReport.rejection_reason || aiReport.description}
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {/* Actions */}
-              <div className="pt-4 flex items-center justify-between border-t border-[#E4E0D6]">
-                <Button
-                  variant="outline"
-                  onClick={() => setCurrentStep(0)}
-                  className="border-[#E4E0D6]"
-                >
-                  <ArrowLeft className="w-4 h-4" /> Back
-                </Button>
-                <Button variant="clay" onClick={handleProceedToVerify} className="gap-2">
-                  <span>Verify Assessment</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
-              </div>
+              {(() => {
+                const lockState = evaluateSubmissionLock(aiReport, aiOverride);
+                const toggleOverride = () => {
+                  if (aiOverride) {
+                    setAiOverride(false);
+                    return;
+                  }
+                  if (window.confirm('Override AI check and submit anyway?')) {
+                    setAiOverride(true);
+                  }
+                };
+                return (
+                  <div className="pt-4 flex items-center justify-between border-t border-[#E4E0D6]">
+                    <Button
+                      variant="outline"
+                      onClick={() => setCurrentStep(0)}
+                      className="border-[#E4E0D6]"
+                    >
+                      <ArrowLeft className="w-4 h-4" /> Back
+                    </Button>
+                    <div className="flex items-center gap-2">
+                      {lockState.isBlockedByAi && (
+                        <button
+                          type="button"
+                          onClick={toggleOverride}
+                          aria-label="Override AI submission lock"
+                          title={
+                            aiOverride
+                              ? 'AI override active (click to re-lock)'
+                              : 'Override AI check and submit anyway'
+                          }
+                          className={`p-2 rounded-xl border transition-colors ${
+                            aiOverride
+                              ? 'bg-[#C58A66]/20 border-[#C58A66] text-[#8A4E2D]'
+                              : 'bg-[#A84835]/10 border-[#A84835]/40 text-[#A84835]'
+                          }`}
+                        >
+                          {aiOverride ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                        </button>
+                      )}
+                      <Button
+                        variant="clay"
+                        disabled={lockState.isSubmitDisabled}
+                        onClick={handleProceedToVerify}
+                        className="gap-2"
+                      >
+                        <span>Verify Assessment</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           ) : null}
         </Card>

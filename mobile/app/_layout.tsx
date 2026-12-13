@@ -5,11 +5,16 @@
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+import { Camera } from 'lucide-react-native';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { subscribeToOfflineAutoSync } from '@/lib/offline-queue';
 import {
@@ -18,9 +23,17 @@ import {
 } from '@/lib/offline-sync-processor';
 import {
   extractIssueIdFromNotificationData,
+  type NearbyIssueMatch,
+  proximityTracker,
   startProximityMonitoring,
 } from '@/lib/proximity-service';
-import { COLORS } from '@/theme/tokens';
+import {
+  COLORS,
+  FONT_FAMILIES,
+  FONT_SIZES,
+  FONT_WEIGHTS,
+  RADII,
+} from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -28,7 +41,9 @@ function RootNavigator() {
   const { user, loading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [pendingIssueId, setPendingIssueId] = useState<string | null>(null);
+  const [activeMatch, setActiveMatch] = useState<NearbyIssueMatch | null>(null);
   const handledNotifIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -125,21 +140,100 @@ function RootNavigator() {
     return startProximityMonitoring({ currentUserId: user.id });
   }, [user]);
 
+  // Keep reactive proximity match state for persistent floating badge
+  useEffect(() => {
+    return proximityTracker.subscribe((state) => {
+      setActiveMatch(state.activeMatch);
+    });
+  }, []);
+
+  const rootSegment = segments[0] as string | undefined;
+  const showFloatingProximityBadge =
+    Boolean(user && activeMatch) &&
+    rootSegment === '(tabs)';
+
+  const distanceLabel = activeMatch
+    ? `~${Math.max(1, Math.round(activeMatch.distanceMeters))}m`
+    : '';
+
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: COLORS.stone },
-        animation: 'fade',
-      }}
-    >
-      <Stack.Screen name="index" />
-      <Stack.Screen name="login" />
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="verify-issue/[id]" />
-    </Stack>
+    <View style={styles.rootContainer}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: COLORS.stone },
+          animation: 'fade',
+        }}
+      >
+        <Stack.Screen name="index" />
+        <Stack.Screen name="login" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="verify-issue/[id]" />
+      </Stack>
+
+      {showFloatingProximityBadge && activeMatch ? (
+        <Pressable
+          onPress={() =>
+            router.push({
+              pathname: '/verify-issue/[id]',
+              params: { id: activeMatch.issue.id },
+            } as never)
+          }
+          style={({ pressed }) => [
+            styles.proximityBadge,
+            { bottom: 72 + Math.max(insets.bottom, 6) },
+            pressed && { opacity: 0.9 },
+          ]}
+          accessibilityLabel={`Nearby defect ${distanceLabel}, tap to update`}
+        >
+          <View style={styles.proximityDot} />
+          <Camera size={14} color={COLORS.stone} />
+          <Text style={styles.proximityText} numberOfLines={1}>
+            {distanceLabel} · Update {activeMatch.issue.category}
+          </Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  rootContainer: {
+    flex: 1,
+    backgroundColor: COLORS.stone,
+  },
+  proximityBadge: {
+    position: 'absolute',
+    left: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: COLORS.bark,
+    borderWidth: 1,
+    borderColor: COLORS.clay,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: RADII.full,
+    maxWidth: '64%',
+    elevation: 5,
+    shadowColor: COLORS.bark,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+  },
+  proximityDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.clay,
+  },
+  proximityText: {
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.stone,
+  },
+});
 
 export default function RootLayout() {
   return (

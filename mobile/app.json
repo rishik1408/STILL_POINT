@@ -2,19 +2,19 @@
   "expo": {
     "name": "STILL POINT",
     "slug": "still-point-piams",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/icon.png",
     "scheme": "stillpoint",
     "userInterfaceStyle": "light",
     "backgroundColor": "#F6F4EF",
     "ios": {
       "bundleIdentifier": "com.stillpoint.piams",
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/icon.png"
     },
     "android": {
       "package": "com.stillpoint.piams",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_FINE_LOCATION",
@@ -25,9 +25,9 @@
       ],
       "adaptiveIcon": {
         "backgroundColor": "#F6F4EF",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "monochromeImage": "./assets/adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -40,8 +40,8 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#F6F4EF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 110
         }
       ],
       [

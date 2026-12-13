@@ -4,9 +4,21 @@ import { Card, Button, Textarea, Spinner, Badge, SeverityBadge } from '@/compone
 import { fetchIssues, updateIssueStatus, uploadMediaFile, addIssueMedia } from '@/lib/data-service';
 import { auditRepairPair } from '@/lib/ai-service';
 import { subscribeToIssuesRealtime, hydrateRealtimeIssueRow } from '@/lib/realtime-issues';
-import { Issue, AuditVerdict } from '@/types';
-import { Camera, CheckCircle2, Sparkles, ArrowLeft, Upload, ShieldCheck } from 'lucide-react';
-import { fileToCompressedBase64, imageUrlToCompressedBase64 } from '@/lib/utils';
+import { evaluateSubmissionLock, getAuditBadgeMeta } from '@/lib/submission-guard';
+import { Issue, AIAuditResult } from '@/types';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Camera,
+  CheckCircle2,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  Unlock,
+  Upload,
+  XCircle,
+} from 'lucide-react';
+import { fileToCompressedBase64, imageUrlToCompressedBase64, resolvePublicUrl } from '@/lib/utils';
 
 const SAMPLE_REPAIR_PHOTOS = [
   {
@@ -34,12 +46,8 @@ export function UpdateProgressPage() {
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [workNotes, setWorkNotes] = useState('');
   const [isAuditing, setIsAuditing] = useState(false);
-  const [auditResult, setAuditResult] = useState<{
-    verdict: AuditVerdict;
-    confidence: number;
-    reasoning: string;
-    recommendations: string;
-  } | null>(null);
+  const [auditResult, setAuditResult] = useState<AIAuditResult | null>(null);
+  const [aiOverride, setAiOverride] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -86,6 +94,7 @@ export function UpdateProgressPage() {
       setPhotoFile(file);
       setPhotoPreview(URL.createObjectURL(file));
       setAuditResult(null);
+      setAiOverride(false);
       fileToCompressedBase64(file).then((b64) => setImageBase64(b64));
     }
   };
@@ -95,6 +104,7 @@ export function UpdateProgressPage() {
     setPhotoFile(null);
     setImageBase64(null);
     setAuditResult(null);
+    setAiOverride(false);
   };
 
   const handleRunAiVerification = async () => {
@@ -123,6 +133,7 @@ export function UpdateProgressPage() {
 
       const res = await auditRepairPair(beforePayload, afterPayload, issue.category);
       setAuditResult(res);
+      setAiOverride(false);
     } catch (err) {
       console.error('Audit failed:', err);
     } finally {
@@ -144,12 +155,22 @@ export function UpdateProgressPage() {
         await addIssueMedia(issue.id, mediaUrl, 'after');
       }
 
-      const newStatus = auditResult?.verdict === 'Resolved' ? 'Verified Closed' : 'Repair Claimed';
+      const newStatus =
+        auditResult?.verdict === 'Resolved' && auditResult?.is_related !== false
+          ? 'Verified Closed'
+          : 'Repair Claimed';
+      const dbVerdict =
+        auditResult?.verdict && auditResult.verdict !== 'Invalid Evidence'
+          ? auditResult.verdict
+          : null;
+      const overrideTag = aiOverride ? ' [ai_override: true]' : '';
+      const invalidTag =
+        auditResult?.verdict === 'Invalid Evidence' ? ' [AI Verdict: Invalid Evidence]' : '';
       await updateIssueStatus(
         issue.id,
         newStatus,
-        `Official repair logged: ${workNotes || 'Restoration verified with photo evidence.'}`,
-        auditResult?.verdict ?? null,
+        `Official repair logged: ${workNotes || 'Restoration verified with photo evidence.'}${invalidTag}${overrideTag}`,
+        dbVerdict,
         auditResult?.confidence ?? null
       );
       navigate('/official');
@@ -200,7 +221,7 @@ export function UpdateProgressPage() {
             </span>
             <div className="h-56 rounded-xl overflow-hidden border border-[#E4E0D6] bg-black/5">
               <img
-                src={beforePhoto}
+                src={resolvePublicUrl(beforePhoto)}
                 alt="Before repair"
                 className="w-full h-full object-cover"
               />
@@ -218,7 +239,7 @@ export function UpdateProgressPage() {
             {photoPreview ? (
               <div className="h-56 rounded-xl overflow-hidden border border-[#26302A] bg-black/5 relative group">
                 <img
-                  src={photoPreview}
+                  src={resolvePublicUrl(photoPreview)}
                   alt="After repair"
                   className="w-full h-full object-cover"
                 />
@@ -312,40 +333,106 @@ export function UpdateProgressPage() {
         )}
 
         {/* AI Audit Result */}
-        {auditResult && (
-          <div className="p-6 rounded-2xl bg-[#EDE9E0] border border-[#E4E0D6] space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
-                <span className="font-serif font-bold text-base text-[#26302A]">
-                  AI Audit Verdict: {auditResult.verdict} ({(auditResult.confidence * 100).toFixed(0)}% Rigor)
-                </span>
+        {auditResult && (() => {
+          const badgeMeta = getAuditBadgeMeta(auditResult.verdict, auditResult.is_related);
+          const lockState = evaluateSubmissionLock(auditResult, aiOverride);
+          return (
+            <div
+              className={`p-6 rounded-2xl border space-y-3 ${
+                badgeMeta.isPositive
+                  ? 'bg-[#EDE9E0] border-[#E4E0D6]'
+                  : 'bg-[#A84835]/10 border-[#A84835]/30'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {auditResult.verdict === 'Resolved' && auditResult.is_related !== false ? (
+                    <CheckCircle2 className="w-5 h-5 text-[#15803D]" />
+                  ) : auditResult.verdict === 'Partially Patched' ? (
+                    <AlertTriangle className="w-5 h-5 text-[#C58A66]" />
+                  ) : (
+                    <XCircle className="w-5 h-5 text-[#A84835]" />
+                  )}
+                  <span className="font-serif font-bold text-base text-[#26302A]">
+                    AI Audit Verdict: {auditResult.verdict} ({(auditResult.confidence * 100).toFixed(0)}% Rigor)
+                  </span>
+                </div>
+                <Badge variant={badgeMeta.variant}>{badgeMeta.label}</Badge>
               </div>
-              <Badge variant="moss">Standard Met</Badge>
+              <p className="text-xs text-[#26302A] leading-relaxed">
+                {auditResult.reasoning}
+              </p>
+              {lockState.isBlockedByAi && !aiOverride && (
+                <p className="text-xs font-semibold text-[#702115]">
+                  Submission locked: {lockState.warningReason} Use the lock icon beside Submit to manually override.
+                </p>
+              )}
+              {lockState.isBlockedByAi && aiOverride && (
+                <p className="text-xs font-semibold text-[#8A4E2D]">
+                  Manual override active (`ai_override: true`). Submission unlocked by official.
+                </p>
+              )}
             </div>
-            <p className="text-xs text-[#26302A] leading-relaxed">
-              {auditResult.reasoning}
-            </p>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Final Sign-off Button */}
-        <div className="pt-4 border-t border-[#E4E0D6] flex items-center justify-between">
-          <Button variant="outline" onClick={() => navigate('/official')}>
-            Cancel
-          </Button>
-          <Button
-            variant="clay"
-            size="lg"
-            disabled={!photoPreview}
-            loading={isSubmitting}
-            onClick={handleFinalSignOff}
-            className="gap-2"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            <span>Confirm & Close Ticket</span>
-          </Button>
-        </div>
+        {(() => {
+          const lockState = evaluateSubmissionLock(auditResult, aiOverride);
+          const handleToggleLock = () => {
+            if (aiOverride) {
+              setAiOverride(false);
+              return;
+            }
+            if (window.confirm('Override AI check and submit anyway?')) {
+              setAiOverride(true);
+            }
+          };
+
+          return (
+            <div className="pt-4 border-t border-[#E4E0D6] flex items-center justify-between gap-3">
+              <Button variant="outline" onClick={() => navigate('/official')}>
+                Cancel
+              </Button>
+              <div className="flex items-center gap-2">
+                {lockState.isBlockedByAi && (
+                  <button
+                    type="button"
+                    onClick={handleToggleLock}
+                    title={
+                      aiOverride
+                        ? 'AI override active (click to re-lock)'
+                        : 'Override AI check and submit anyway'
+                    }
+                    aria-label="Override AI submission lock"
+                    className={`p-2.5 rounded-xl border transition-colors ${
+                      aiOverride
+                        ? 'bg-[#C58A66]/20 border-[#C58A66] text-[#8A4E2D]'
+                        : 'bg-[#A84835]/10 border-[#A84835]/40 text-[#A84835] hover:bg-[#A84835]/20'
+                    }`}
+                  >
+                    {aiOverride ? (
+                      <Unlock className="w-4 h-4" />
+                    ) : (
+                      <Lock className="w-4 h-4" />
+                    )}
+                  </button>
+                )}
+                <Button
+                  variant="clay"
+                  size="lg"
+                  disabled={!photoPreview || lockState.isSubmitDisabled}
+                  loading={isSubmitting}
+                  onClick={handleFinalSignOff}
+                  className="gap-2"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Confirm & Close Ticket</span>
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
       </Card>
     </div>
   );

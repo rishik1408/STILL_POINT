@@ -203,7 +203,7 @@ export function buildLeafletMapHtml(
       background: ${COLORS.stone};
       overflow: hidden;
     }
-    .custom-issue-marker, .custom-asset-marker {
+    .custom-issue-marker, .custom-asset-marker, .custom-user-location-marker {
       background: transparent;
       border: none;
     }
@@ -211,8 +211,15 @@ export function buildLeafletMapHtml(
       0% { transform: scale(0.85); opacity: 0.7; }
       75%, 100% { transform: scale(1.65); opacity: 0; }
     }
+    @keyframes sp-user-pulse {
+      0% { transform: scale(0.7); opacity: 0.75; }
+      75%, 100% { transform: scale(2.1); opacity: 0; }
+    }
     .sp-pulse {
       animation: sp-ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    .sp-user-pulse {
+      animation: sp-user-pulse 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
     }
     .leaflet-control-attribution {
       font-size: 9px !important;
@@ -257,6 +264,44 @@ export function buildLeafletMapHtml(
       });
 
       var overlayGroup = L.layerGroup().addTo(map);
+      var userLocationGroup = L.layerGroup().addTo(map);
+
+      window.updateUserLocation = function (lat, lng, accuracy) {
+        if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) return;
+        userLocationGroup.clearLayers();
+        var radius = Math.max(12, Math.min(Number(accuracy) || 25, 250));
+        L.circle([lat, lng], {
+          radius: radius,
+          color: '#2563EB',
+          weight: 1,
+          opacity: 0.45,
+          fillColor: '#3B82F6',
+          fillOpacity: 0.14,
+          interactive: false
+        }).addTo(userLocationGroup);
+
+        var dotHtml =
+          '<div style="position:relative;width:32px;height:32px;display:flex;align-items:center;justify-content:center;">' +
+            '<div class="sp-user-pulse" style="position:absolute;width:28px;height:28px;border-radius:50%;background:rgba(59,130,246,0.4);"></div>' +
+            '<div style="position:relative;width:14px;height:14px;border-radius:50%;background:#2563EB;border:3px solid #FFFFFF;box-shadow:0 2px 6px rgba(37,99,235,0.45);"></div>' +
+          '</div>';
+
+        L.marker([lat, lng], {
+          icon: L.divIcon({
+            html: dotHtml,
+            className: 'custom-user-location-marker',
+            iconSize: [32, 32],
+            iconAnchor: [16, 16]
+          }),
+          interactive: false,
+          zIndexOffset: 1000
+        }).addTo(userLocationGroup);
+      };
+
+      window.centerOnUser = function (lat, lng) {
+        if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) return;
+        map.setView([lat, lng], Math.max(map.getZoom(), 15), { animate: true });
+      };
 
       function createIssueIcon(severity, status) {
         var color = SEVERITY_COLORS[severity] || '${COLORS.moss}';

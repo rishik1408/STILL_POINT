@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { StillPointLogo } from '@/components/ui/StillPointLogo';
 import { Button, Card, Badge } from '@/components/ui/shared';
+import { resolvePublicUrl } from '@/lib/utils';
 import {
   Camera,
   Sparkles,
@@ -191,7 +192,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
             <div className="space-y-4">
               <div className="h-72 sm:h-80 rounded-2xl overflow-hidden border border-[#E4E0D6] bg-black/5 relative">
                 <img
-                  src={stages[activeStage].image}
+                  src={resolvePublicUrl(stages[activeStage].image)}
                   alt={stages[activeStage].title}
                   className="w-full h-full object-cover"
                 />

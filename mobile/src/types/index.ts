@@ -18,7 +18,11 @@ export type DefectCategory =
   | 'Missing Railing'
   | 'Lighting Failure'
   | 'Drainage Blockage';
-export type AuditVerdict = 'Resolved' | 'Partially Patched' | 'Unresolved';
+export type AuditVerdict =
+  | 'Resolved'
+  | 'Partially Patched'
+  | 'Unresolved'
+  | 'Invalid Evidence';
 
 export interface Profile {
   id: string;
@@ -143,6 +147,10 @@ export interface AIReportResult {
   suggested_action?: string;
   repair_urgency?: string;
   detections?: DefectDetection[];
+  is_public_infrastructure?: boolean;
+  relevance_confidence?: number;
+  rejection_reason?: string | null;
+  ai_override?: boolean;
   vision_model?: string;
   provider?: string;
 }
@@ -158,7 +166,10 @@ export interface AIAuditResult {
   confidence: number;
   reasoning: string;
   recommendations?: string;
+  is_related?: boolean;
+  rejection_reason?: string | null;
   requires_human_review?: boolean;
+  ai_override?: boolean;
   provider?: string;
 }
 
@@ -241,6 +252,7 @@ export interface OfflineIssueUpdateRecord {
   currentStatus: IssueStatus;
   assessment: ProximityAssessment;
   comment: string;
+  aiOverride?: boolean;
   photoUri: string;
   lat: number | null;
   lng: number | null;

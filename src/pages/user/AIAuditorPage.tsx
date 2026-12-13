@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react';
 import { Card, Button, Badge, Spinner } from '@/components/ui/shared';
 import { fetchIssues } from '@/lib/data-service';
 import { auditRepairPair } from '@/lib/ai-service';
-import { imageUrlToCompressedBase64 } from '@/lib/utils';
-import { Issue, AuditVerdict } from '@/types';
+import { imageUrlToCompressedBase64, resolvePublicUrl } from '@/lib/utils';
+import { Issue, AIAuditResult } from '@/types';
 import { CheckCircle2, AlertTriangle, XCircle, Sparkles, ShieldCheck, ArrowRight } from 'lucide-react';
 
 export function AIAuditorPage() {
@@ -11,12 +11,7 @@ export function AIAuditorPage() {
   const [loading, setLoading] = useState(true);
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
   const [auditing, setAuditing] = useState(false);
-  const [auditResult, setAuditResult] = useState<{
-    verdict: AuditVerdict;
-    confidence: number;
-    reasoning: string;
-    recommendations: string;
-  } | null>(null);
+  const [auditResult, setAuditResult] = useState<AIAuditResult | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -162,7 +157,7 @@ export function AIAuditorPage() {
                   </div>
                   <div className="h-64 rounded-xl overflow-hidden border border-[#E4E0D6] bg-black/5">
                     <img
-                      src={beforePhoto}
+                      src={resolvePublicUrl(beforePhoto)}
                       alt="Before Repair"
                       className="w-full h-full object-cover"
                     />
@@ -176,7 +171,7 @@ export function AIAuditorPage() {
                   </div>
                   <div className="h-64 rounded-xl overflow-hidden border border-[#E4E0D6] bg-black/5">
                     <img
-                      src={afterPhoto}
+                      src={resolvePublicUrl(afterPhoto)}
                       alt="After Repair"
                       className="w-full h-full object-cover"
                     />

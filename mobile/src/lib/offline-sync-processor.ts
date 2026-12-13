@@ -188,6 +188,7 @@ export async function processOfflineIssueUpdate(
     currentStatus: record.currentStatus,
     assessment: record.assessment,
     comment: record.comment,
+    aiOverride: record.aiOverride,
     photoUri: record.photoUri,
     lat: record.lat,
     lng: record.lng,

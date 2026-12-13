@@ -22,11 +22,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import NetInfo from '@react-native-community/netinfo';
 import {
+  AlertCircle,
   ArrowLeft,
   Camera,
   CheckCircle2,
+  Lock,
   MapPin,
   RefreshCw,
+  Unlock,
   WifiOff,
 } from 'lucide-react-native';
 import {
@@ -42,6 +45,7 @@ import {
   SeverityBadge,
   StatusBadge,
 } from '@/components/ui';
+import { analyzeDefectPhoto } from '@/lib/ai-service';
 import { BBMP_FALLBACK_ISSUES } from '@/lib/bbmp-fallback';
 import { resolveImageSource } from '@/lib/bengaluru-images';
 import {
@@ -53,6 +57,8 @@ import {
   isNetStateOnline,
   offlineQueue,
 } from '@/lib/offline-queue';
+import { proximityTracker } from '@/lib/proximity-service';
+import { evaluateSubmissionLock } from '@/lib/submission-guard';
 import {
   COLORS,
   FONT_FAMILIES,
@@ -61,7 +67,7 @@ import {
   RADII,
   SPACING,
 } from '@/theme/tokens';
-import { Issue, ProximityAssessment } from '@/types';
+import { AIReportResult, Issue, ProximityAssessment } from '@/types';
 
 const ASSESSMENT_OPTIONS: ProximityAssessment[] = [
   'Still unresolved',
@@ -79,6 +85,9 @@ export default function VerifyIssueScreen() {
   const [isOnline, setIsOnline] = useState(true);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [capture, setCapture] = useState<GeotaggedCaptureResult | null>(null);
+  const [aiCheck, setAiCheck] = useState<AIReportResult | null>(null);
+  const [checkingAi, setCheckingAi] = useState(false);
+  const [aiOverride, setAiOverride] = useState(false);
   const [assessment, setAssessment] =
     useState<ProximityAssessment>('Still unresolved');
   const [comment, setComment] = useState('');
@@ -139,6 +148,29 @@ export default function VerifyIssueScreen() {
     }
   };
 
+  const handlePhotoCaptured = async (res: GeotaggedCaptureResult) => {
+    setCapture(res);
+    setCameraOpen(false);
+    setAiCheck(null);
+    setAiOverride(false);
+
+    if (!isOnline) return;
+    setCheckingAi(true);
+    try {
+      const checked = await analyzeDefectPhoto({
+        photoUri: res.uri,
+        lat: res.lat,
+        lng: res.lng,
+        userNotes: comment.trim() || undefined,
+      });
+      setAiCheck(checked);
+    } catch {
+      // Non-fatal offline/network issue during pre-check
+    } finally {
+      setCheckingAi(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (!issue || !capture) {
       Alert.alert('Photo Required', 'Capture a geotagged photo before submitting.');
@@ -154,11 +186,13 @@ export default function VerifyIssueScreen() {
           currentStatus: issue.status,
           assessment,
           comment: comment.trim(),
+          aiOverride,
           photoUri: capture.uri,
           lat: capture.lat,
           lng: capture.lng,
           timestamp: capture.timestamp,
         });
+        proximityTracker.markIssueUpdated(issue.id);
         setSubmittedMode('offline');
         return;
       }
@@ -168,6 +202,7 @@ export default function VerifyIssueScreen() {
         currentStatus: issue.status,
         assessment,
         comment: comment.trim(),
+        aiOverride,
         photoUri: capture.uri,
         lat: capture.lat,
         lng: capture.lng,
@@ -178,6 +213,7 @@ export default function VerifyIssueScreen() {
         return;
       }
 
+      proximityTracker.markIssueUpdated(issue.id);
       setSubmittedMode('online');
     } catch {
       await offlineQueue.enqueueIssueUpdate({
@@ -185,11 +221,13 @@ export default function VerifyIssueScreen() {
         currentStatus: issue.status,
         assessment,
         comment: comment.trim(),
+        aiOverride,
         photoUri: capture.uri,
         lat: capture.lat,
         lng: capture.lng,
         timestamp: capture.timestamp,
       });
+      proximityTracker.markIssueUpdated(issue.id);
       setSubmittedMode('offline');
     } finally {
       setSubmitting(false);
@@ -382,14 +420,72 @@ export default function VerifyIssueScreen() {
               />
             </Card>
 
-            <Button
-              title={isOnline ? 'Submit Update' : 'Save Offline Update'}
-              variant="clay"
-              size="lg"
-              disabled={!capture}
-              loading={submitting}
-              onPress={handleSubmit}
-            />
+            {(() => {
+              const lockState = evaluateSubmissionLock(aiCheck, aiOverride);
+              const handleToggleLock = () => {
+                if (aiOverride) {
+                  setAiOverride(false);
+                  return;
+                }
+                Alert.alert(
+                  'Override AI Check',
+                  'Override AI check and submit anyway?',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Override',
+                      style: 'destructive',
+                      onPress: () => setAiOverride(true),
+                    },
+                  ]
+                );
+              };
+
+              return (
+                <>
+                  {lockState.isBlockedByAi ? (
+                    <View style={styles.aiBlockBanner}>
+                      <AlertCircle size={16} color={COLORS.danger} />
+                      <Text style={styles.aiBlockText}>{lockState.warningReason}</Text>
+                    </View>
+                  ) : null}
+
+                  <View style={styles.submitRow}>
+                    {lockState.isBlockedByAi ? (
+                      <Pressable
+                        onPress={handleToggleLock}
+                        accessibilityLabel="Override AI submission lock"
+                        style={[
+                          styles.lockBtn,
+                          aiOverride && styles.lockBtnUnlocked,
+                        ]}
+                      >
+                        {aiOverride ? (
+                          <Unlock size={18} color={COLORS.clayText} />
+                        ) : (
+                          <Lock size={18} color={COLORS.danger} />
+                        )}
+                      </Pressable>
+                    ) : null}
+                    <Button
+                      title={
+                        checkingAi
+                          ? 'Checking photo...'
+                          : isOnline
+                            ? 'Submit Update'
+                            : 'Save Offline Update'
+                      }
+                      variant="clay"
+                      size="lg"
+                      disabled={!capture || checkingAi || lockState.isSubmitDisabled}
+                      loading={submitting || checkingAi}
+                      onPress={handleSubmit}
+                      style={styles.flex}
+                    />
+                  </View>
+                </>
+              );
+            })()}
           </ScrollView>
         </KeyboardAvoidingView>
       )}
@@ -398,10 +494,7 @@ export default function VerifyIssueScreen() {
         visible={cameraOpen}
         title="Verification Photo"
         onClose={() => setCameraOpen(false)}
-        onCaptured={(res) => {
-          setCapture(res);
-          setCameraOpen(false);
-        }}
+        onCaptured={handlePhotoCaptured}
       />
     </SafeAreaView>
   );
@@ -648,5 +741,42 @@ const styles = StyleSheet.create({
   successBtn: {
     marginTop: SPACING.sm,
     width: '100%',
+  },
+  aiBlockBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    backgroundColor: 'rgba(168, 72, 53, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(168, 72, 53, 0.32)',
+  },
+  aiBlockText: {
+    flex: 1,
+    fontFamily: FONT_FAMILIES.sans,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.semibold,
+    color: COLORS.dangerText,
+  },
+  submitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  lockBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    borderColor: 'rgba(168, 72, 53, 0.35)',
+    backgroundColor: 'rgba(168, 72, 53, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lockBtnUnlocked: {
+    borderColor: COLORS.clay,
+    backgroundColor: 'rgba(197, 138, 102, 0.2)',
   },
 });

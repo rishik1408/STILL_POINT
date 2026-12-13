@@ -28,6 +28,7 @@ import {
 } from '@/components/ui';
 import { resolveImageSource } from '@/lib/bengaluru-images';
 import { fetchAssets, fetchIssues } from '@/lib/data-service';
+import { openDefectNavigation } from '@/lib/navigation';
 import {
   ASSET_TYPE_CONFIG,
   COLORS,
@@ -229,6 +230,13 @@ export default function AssetRegistryScreen() {
         onClose={() => setSheetVisible(false)}
         asset={selectedAsset}
         issue={selectedIssue}
+        onNavigateToDefect={(navLat, navLng) => openDefectNavigation(navLat, navLng)}
+        onUpdateDefect={(issueToUpdate) =>
+          router.push({
+            pathname: '/verify-issue/[id]',
+            params: { id: issueToUpdate.id },
+          } as never)
+        }
         onReportNearby={() => router.push('/(tabs)/report')}
       />
 

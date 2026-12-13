@@ -32,6 +32,96 @@ export interface NearbyIssueMatch {
   distanceMeters: number;
 }
 
+export interface UserGeoCoords {
+  lat: number;
+  lng: number;
+  accuracy: number | null;
+}
+
+export interface ActiveProximityState {
+  activeMatch: NearbyIssueMatch | null;
+  userCoords: UserGeoCoords | null;
+}
+
+export type ProximityStateListener = (state: ActiveProximityState) => void;
+
+/**
+ * Reactive in-memory tracker holding the user's latest GPS coordinates and the
+ * nearest un-updated open defect within 100 metres for the floating badge & map.
+ */
+export class ProximityStateTracker {
+  private state: ActiveProximityState = {
+    activeMatch: null,
+    userCoords: null,
+  };
+  private listeners = new Set<ProximityStateListener>();
+  private completedIssueIds = new Set<string>();
+
+  getState(): ActiveProximityState {
+    return { ...this.state };
+  }
+
+  subscribe(listener: ProximityStateListener): () => void {
+    this.listeners.add(listener);
+    listener(this.getState());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emit(): void {
+    const snapshot = this.getState();
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+  }
+
+  updateLocation(
+    coords: UserGeoCoords,
+    issues: Issue[],
+    currentUserId?: string | null,
+    radiusMeters = PROXIMITY_RADIUS_METERS
+  ): ActiveProximityState {
+    const matches = findEligibleNearbyIssues(
+      coords.lat,
+      coords.lng,
+      issues,
+      currentUserId,
+      radiusMeters
+    ).filter((m) => !this.completedIssueIds.has(m.issue.id));
+
+    this.state = {
+      userCoords: coords,
+      activeMatch: matches[0] || null,
+    };
+    this.emit();
+    return this.getState();
+  }
+
+  markIssueUpdated(issueId: string): void {
+    if (!issueId) return;
+    this.completedIssueIds.add(issueId);
+    if (this.state.activeMatch?.issue.id === issueId) {
+      this.state = {
+        ...this.state,
+        activeMatch: null,
+      };
+      this.emit();
+    }
+  }
+
+  reset(): void {
+    this.completedIssueIds.clear();
+    this.state = {
+      activeMatch: null,
+      userCoords: null,
+    };
+    this.emit();
+  }
+}
+
+export const proximityTracker = new ProximityStateTracker();
+
 export type ScheduleProximityNotificationFn = (
   input: Notifications.NotificationRequestInput
 ) => Promise<unknown>;
@@ -483,6 +573,16 @@ export function startProximityMonitoring(options: {
         });
         if (stopped) return;
 
+        proximityTracker.updateLocation(
+          {
+            lat: currentPos.coords.latitude,
+            lng: currentPos.coords.longitude,
+            accuracy: currentPos.coords.accuracy ?? null,
+          },
+          issues,
+          options.currentUserId
+        );
+
         await checkProximityAndNotify({
           userLat: currentPos.coords.latitude,
           userLng: currentPos.coords.longitude,
@@ -505,14 +605,23 @@ export function startProximityMonitoring(options: {
       locationSubscription = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.Balanced,
-          distanceInterval: 20,
-          timeInterval: 15000,
+          distanceInterval: 10,
+          timeInterval: 8000,
         },
         (position) => {
           if (stopped) return;
           ensureIssuesFresh()
             .then((latestIssues) => {
               if (stopped) return;
+              proximityTracker.updateLocation(
+                {
+                  lat: position.coords.latitude,
+                  lng: position.coords.longitude,
+                  accuracy: position.coords.accuracy ?? null,
+                },
+                latestIssues,
+                options.currentUserId
+              );
               return checkProximityAndNotify({
                 userLat: position.coords.latitude,
                 userLng: position.coords.longitude,
@@ -535,6 +644,7 @@ export function startProximityMonitoring(options: {
 
   return () => {
     stopped = true;
+    proximityTracker.reset();
     if (locationSubscription) {
       try {
         locationSubscription.remove();

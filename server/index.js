@@ -84,6 +84,99 @@ function parseModelJson(raw) {
   }
 }
 
+const STRICT_TRIAGE_PROMPT = `STEP 1 GATEKEEPER (MANDATORY):
+First verify whether the image genuinely depicts OUTDOOR PUBLIC CIVIC INFRASTRUCTURE or a public utility defect (roads, footpaths, streetlights, drains, bus shelters/benches, civic signage, public waste, overbridges, or railings).
+Explicitly REJECT random photos, brand logos, indoor personal items, selfies, documents, or computer/mobile screenshots.
+If rejected, NEVER force-classify into "Pothole" — set "is_public_infrastructure": false, provide a clear "rejection_reason", and set "detections": [].
+
+Respond ONLY with a valid JSON object matching this schema:
+{
+  "is_public_infrastructure": boolean,
+  "relevance_confidence": number between 0.0 and 1.0,
+  "rejection_reason": "Empty string if valid public infrastructure, otherwise concise reason for rejection",
+  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
+  "severity": 1 | 2 | 3 | 4,
+  "confidence": number between 0.5 and 0.99,
+  "description": "Technical engineering summary of defect, dimensions, and hazard, or explanation why image is unrelated",
+  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
+  "suggested_action": "Prescribed civil repair methodology"
+}`;
+
+const STRICT_AUDIT_PROMPT = `You are the STILL POINT AI Repair Auditor.
+STEP 1 LOCATION & SUBJECT CHECK (MANDATORY):
+First verify that BOTH the Before image and the After image depict the SAME physical outdoor location and public infrastructure asset.
+If the After image is unrelated (e.g., webpage screenshot, chart, logo, indoor personal item, selfie, or different scene), NEVER hallucinate matching features — immediately return "is_related": false, "verdict": "Invalid Evidence", and explain why.
+
+Respond ONLY in valid JSON:
+{
+  "is_related": boolean,
+  "verdict": "Resolved" | "Partially Patched" | "Unresolved" | "Invalid Evidence",
+  "confidence": number between 0.0 and 0.99,
+  "rejection_reason": "Empty string when related, else explanation of mismatch/invalid evidence",
+  "reasoning": "Technical comparison of before condition vs completed repair or mismatch explanation",
+  "recommendations": "Closure recommendation, remedial actions, or request for matching site photo"
+}`;
+
+function formatTriageReport(parsed, meta) {
+  const isPublicInfra = parsed.is_public_infrastructure !== false;
+  const confidence = Number(parsed.confidence) || (isPublicInfra ? 0.94 : 0.95);
+  const relevanceConfidence = Number(parsed.relevance_confidence) || confidence;
+  const rejectionReason =
+    typeof parsed.rejection_reason === 'string' && parsed.rejection_reason.trim()
+      ? parsed.rejection_reason.trim()
+      : !isPublicInfra
+        ? parsed.description || 'Uploaded image does not depict outdoor public civic infrastructure.'
+        : null;
+
+  return {
+    defect_category: parsed.defect_category || 'Pothole',
+    severity: isPublicInfra ? Number(parsed.severity) || 3 : 1,
+    confidence,
+    technical_summary: isPublicInfra
+      ? parsed.description || 'Surface asphalt cratering with structural aggregate breakdown.'
+      : rejectionReason,
+    description: isPublicInfra
+      ? parsed.description || 'Surface asphalt cratering with structural aggregate breakdown.'
+      : rejectionReason,
+    repair_urgency: isPublicInfra ? parsed.repair_urgency || 'High (SLA 14 Days)' : 'Standard (SLA 30 Days)',
+    suggested_action: isPublicInfra
+      ? parsed.suggested_action || 'Bituminous dense macadam backfilling with roller compaction.'
+      : 'Capture a clear outdoor photo of the public infrastructure asset.',
+    is_public_infrastructure: isPublicInfra,
+    relevance_confidence: relevanceConfidence,
+    rejection_reason: rejectionReason,
+    vision_model: meta.visionModel,
+    provider: meta.provider,
+  };
+}
+
+function formatAuditResult(parsed) {
+  const isRelated = parsed.is_related !== false && parsed.verdict !== 'Invalid Evidence';
+  const verdict = isRelated ? parsed.verdict || 'Resolved' : 'Invalid Evidence';
+  const rejectionReason =
+    typeof parsed.rejection_reason === 'string' && parsed.rejection_reason.trim()
+      ? parsed.rejection_reason.trim()
+      : !isRelated
+        ? 'After photo does not depict the same outdoor public infrastructure asset.'
+        : null;
+
+  return {
+    verdict,
+    confidence: Number(parsed.confidence) || 0.95,
+    is_related: isRelated,
+    rejection_reason: rejectionReason,
+    reasoning:
+      parsed.reasoning ||
+      rejectionReason ||
+      'Surface restoration evaluated against initial baseline.',
+    recommendations:
+      parsed.recommendations ||
+      (!isRelated
+        ? 'Reject evidence and capture an on-site repair photo matching the reported asset.'
+        : 'Authorize ticket closure and update BBMP Ward maintenance registry.'),
+  };
+}
+
 /**
  * 1. POST /api/ai/triage (and /api/ai/report alias)
  * Vision cascade: Groq Qwen 3.8 27B primary -> Gemini 3.5 Flash Lite fallback -> Heuristics
@@ -126,15 +219,7 @@ app.post(['/api/ai/triage', '/api/ai/report'], async (req, res) => {
             messages: [
               {
                 role: 'system',
-                content: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP jurisdiction). Analyze the reported civic defect and respond ONLY with a valid JSON object matching this schema:
-{
-  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
-  "severity": 1 | 2 | 3 | 4,
-  "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary of defect, dimensions, surface degradation, and public hazard",
-  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology"
-}`,
+                content: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP jurisdiction).\n${STRICT_TRIAGE_PROMPT}`,
               },
               { role: 'user', content: userContent },
             ],
@@ -152,20 +237,10 @@ app.post(['/api/ai/triage', '/api/ai/report'], async (req, res) => {
               success: true,
               source: 'groq_qwen_vision',
               vision_model: GROQ_VISION_MODEL,
-              report: {
-                defect_category: parsed.defect_category || 'Pothole',
-                severity: Number(parsed.severity) || 3,
-                confidence: Number(parsed.confidence) || 0.94,
-                technical_summary:
-                  parsed.description || 'Surface asphalt cratering with structural aggregate breakdown.',
-                description:
-                  parsed.description || 'Surface asphalt cratering with structural aggregate breakdown.',
-                repair_urgency: parsed.repair_urgency || 'High (SLA 14 Days)',
-                suggested_action:
-                  parsed.suggested_action || 'Bituminous dense macadam backfilling with roller compaction.',
-                vision_model: GROQ_VISION_MODEL,
+              report: formatTriageReport(parsed, {
+                visionModel: GROQ_VISION_MODEL,
                 provider: 'groq',
-              },
+              }),
             });
           }
         }
@@ -184,15 +259,7 @@ app.post(['/api/ai/triage', '/api/ai/report'], async (req, res) => {
         const inline = extractInlineImageData(resolvedImage);
         const parts = [
           {
-            text: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP). Inspect this defect at Lat ${lat ?? 12.9716}, Lng ${lng ?? 77.5946}. User notes: "${userNotes || 'Municipal defect inspection'}". Respond ONLY with valid JSON:
-{
-  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
-  "severity": 1 | 2 | 3 | 4,
-  "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary",
-  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology"
-}`,
+            text: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP). Inspect this defect at Lat ${lat ?? 12.9716}, Lng ${lng ?? 77.5946}. User notes: "${userNotes || 'Municipal defect inspection'}".\n${STRICT_TRIAGE_PROMPT}`,
           },
         ];
         if (inline) {
@@ -221,20 +288,10 @@ app.post(['/api/ai/triage', '/api/ai/report'], async (req, res) => {
               success: true,
               source: 'gemini_vision',
               vision_model: GEMINI_VISION_MODEL,
-              report: {
-                defect_category: parsed.defect_category || 'Pothole',
-                severity: Number(parsed.severity) || 3,
-                confidence: Number(parsed.confidence) || 0.92,
-                technical_summary:
-                  parsed.description || 'Infrastructure defect identified by Gemini Vision.',
-                description:
-                  parsed.description || 'Infrastructure defect identified by Gemini Vision.',
-                repair_urgency: parsed.repair_urgency || 'High (SLA 14 Days)',
-                suggested_action:
-                  parsed.suggested_action || 'Dispatch BBMP ward maintenance crew for remediation.',
-                vision_model: GEMINI_VISION_MODEL,
+              report: formatTriageReport(parsed, {
+                visionModel: GEMINI_VISION_MODEL,
                 provider: 'gemini_vision',
-              },
+              }),
             });
           }
         }
@@ -354,13 +411,7 @@ app.post('/api/ai/audit', async (req, res) => {
             messages: [
               {
                 role: 'system',
-                content: `You are the STILL POINT AI Repair Auditor. Verify whether the municipal repair work has solved the infrastructure defect. Respond ONLY in valid JSON:
-{
-  "verdict": "Resolved" | "Partially Patched" | "Unresolved",
-  "confidence": number between 0.85 and 0.99,
-  "reasoning": "Technical comparison of before condition vs completed repair",
-  "recommendations": "Closure recommendation or remedial actions"
-}`,
+                content: STRICT_AUDIT_PROMPT,
               },
               { role: 'user', content: userContent },
             ],
@@ -377,12 +428,7 @@ app.post('/api/ai/audit', async (req, res) => {
             return res.json({
               success: true,
               source: 'groq_qwen_vision',
-              audit: {
-                verdict: parsed.verdict || 'Resolved',
-                confidence: Number(parsed.confidence) || 0.96,
-                reasoning: parsed.reasoning || 'Surface restoration completed with level asphalt flush to grade.',
-                recommendations: parsed.recommendations || 'Authorize ticket closure and update BBMP Ward maintenance registry.',
-              },
+              audit: formatAuditResult(parsed),
             });
           }
         }
@@ -399,13 +445,7 @@ app.post('/api/ai/audit', async (req, res) => {
       try {
         const parts = [
           {
-            text: `You are the STILL POINT AI Repair Auditor (Bengaluru BBMP). Defect Category: ${defectCategory}. Compare Before and After photos and return ONLY valid JSON:
-{
-  "verdict": "Resolved" | "Partially Patched" | "Unresolved",
-  "confidence": number between 0.85 and 0.99,
-  "reasoning": "Technical comparison of before condition vs completed repair",
-  "recommendations": "Closure recommendation or remedial actions"
-}`,
+            text: `${STRICT_AUDIT_PROMPT}\nDefect Category: ${defectCategory}.`,
           },
         ];
         const bInline = extractInlineImageData(beforeUrl);
@@ -434,12 +474,7 @@ app.post('/api/ai/audit', async (req, res) => {
             return res.json({
               success: true,
               source: 'gemini_vision',
-              audit: {
-                verdict: parsed.verdict || 'Resolved',
-                confidence: Number(parsed.confidence) || 0.94,
-                reasoning: parsed.reasoning || 'Gemini Vision confirmed structural remediation.',
-                recommendations: parsed.recommendations || 'Authorize closure in BBMP registry.',
-              },
+              audit: formatAuditResult(parsed),
             });
           }
         }

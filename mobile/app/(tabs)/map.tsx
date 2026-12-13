@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +18,7 @@ import {
 import { useRouter } from 'expo-router';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import {
+  Crosshair,
   Plus,
   RefreshCw,
   Search,
@@ -32,6 +34,13 @@ import {
   buildLeafletMapHtml,
   serializeMapData,
 } from '@/lib/leaflet-map-html';
+import { openDefectNavigation } from '@/lib/navigation';
+import {
+  calculateHaversineMeters,
+  PROXIMITY_RADIUS_METERS,
+  proximityTracker,
+  type UserGeoCoords,
+} from '@/lib/proximity-service';
 import {
   COLORS,
   FONT_FAMILIES,
@@ -76,6 +85,9 @@ export default function CitizenMapScreen() {
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [sheetVisible, setSheetVisible] = useState(false);
+  const [userCoords, setUserCoords] = useState<UserGeoCoords | null>(null);
+  const [navigatedIssueId, setNavigatedIssueId] = useState<string | null>(null);
+  const [returnedFromNavIssueId, setReturnedFromNavIssueId] = useState<string | null>(null);
 
   const mapHtml = useMemo(() => buildLeafletMapHtml(MAP_DEFAULT_CENTER, 11), []);
 
@@ -98,6 +110,27 @@ export default function CitizenMapScreen() {
   useEffect(() => {
     loadMapData();
   }, [loadMapData]);
+
+  // Subscribe to live user GPS coordinates from proximity monitoring
+  useEffect(() => {
+    return proximityTracker.subscribe((state) => {
+      setUserCoords(state.userCoords);
+    });
+  }, []);
+
+  // Enable post-arrival "Update Defect" when returning from external Google Maps navigation
+  useEffect(() => {
+    if (!navigatedIssueId) return;
+    let leftForeground = false;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        leftForeground = true;
+      } else if (nextState === 'active' && leftForeground) {
+        setReturnedFromNavIssueId(navigatedIssueId);
+      }
+    });
+    return () => sub.remove();
+  }, [navigatedIssueId]);
 
   const filteredIssues = useMemo(() => {
     return issues.filter((issue) => {
@@ -140,6 +173,13 @@ export default function CitizenMapScreen() {
     const script = `window.updateStillPointMap && window.updateStillPointMap(${JSON.stringify(payload)}); true;`;
     webViewRef.current.injectJavaScript(script);
   }, [mapReady, filteredAssets, filteredIssues, authorities]);
+
+  useEffect(() => {
+    if (!mapReady || !webViewRef.current || !userCoords) return;
+    const accuracy = userCoords.accuracy ?? 25;
+    const script = `window.updateUserLocation && window.updateUserLocation(${userCoords.lat}, ${userCoords.lng}, ${accuracy}); true;`;
+    webViewRef.current.injectJavaScript(script);
+  }, [mapReady, userCoords]);
 
   const handleWebViewMessage = (event: WebViewMessageEvent) => {
     try {
@@ -191,6 +231,38 @@ export default function CitizenMapScreen() {
     setSearchQuery('');
   };
 
+  const handleCenterOnUser = () => {
+    if (!mapReady || !webViewRef.current || !userCoords) return;
+    const script = `window.centerOnUser && window.centerOnUser(${userCoords.lat}, ${userCoords.lng}); true;`;
+    webViewRef.current.injectJavaScript(script);
+  };
+
+  const selectedLat = selectedIssue?.lat ?? selectedAsset?.lat;
+  const selectedLng = selectedIssue?.lng ?? selectedAsset?.lng;
+  const selectedIssueDistance = useMemo(() => {
+    if (
+      !userCoords ||
+      typeof selectedLat !== 'number' ||
+      typeof selectedLng !== 'number'
+    ) {
+      return null;
+    }
+    return calculateHaversineMeters(
+      userCoords.lat,
+      userCoords.lng,
+      selectedLat,
+      selectedLng
+    );
+  }, [userCoords, selectedLat, selectedLng]);
+
+  const canUpdateSelectedDefect = Boolean(
+    selectedIssue &&
+      selectedIssue.status !== 'Verified Closed' &&
+      ((selectedIssueDistance !== null &&
+        selectedIssueDistance <= PROXIMITY_RADIUS_METERS) ||
+        returnedFromNavIssueId === selectedIssue.id)
+  );
+
   return (
     <View style={styles.container}>
       {/* Sleek Single-Row Search & Action Bar */}
@@ -237,7 +309,39 @@ export default function CitizenMapScreen() {
           >
             {SEVERITY_PILLS.map((p) => {
               const active = selectedSeverity === p.key;
-              return (
+              const handleCenterOnUser = () => {
+    if (!mapReady || !webViewRef.current || !userCoords) return;
+    const script = `window.centerOnUser && window.centerOnUser(${userCoords.lat}, ${userCoords.lng}); true;`;
+    webViewRef.current.injectJavaScript(script);
+  };
+
+  const selectedLat = selectedIssue?.lat ?? selectedAsset?.lat;
+  const selectedLng = selectedIssue?.lng ?? selectedAsset?.lng;
+  const selectedIssueDistance = useMemo(() => {
+    if (
+      !userCoords ||
+      typeof selectedLat !== 'number' ||
+      typeof selectedLng !== 'number'
+    ) {
+      return null;
+    }
+    return calculateHaversineMeters(
+      userCoords.lat,
+      userCoords.lng,
+      selectedLat,
+      selectedLng
+    );
+  }, [userCoords, selectedLat, selectedLng]);
+
+  const canUpdateSelectedDefect = Boolean(
+    selectedIssue &&
+      selectedIssue.status !== 'Verified Closed' &&
+      ((selectedIssueDistance !== null &&
+        selectedIssueDistance <= PROXIMITY_RADIUS_METERS) ||
+        returnedFromNavIssueId === selectedIssue.id)
+  );
+
+  return (
                 <Pressable
                   key={p.key}
                   onPress={() => setSelectedSeverity(p.key)}
@@ -252,7 +356,39 @@ export default function CitizenMapScreen() {
             <View style={styles.pillDivider} />
             {ASSET_TYPE_PILLS.map((p) => {
               const active = selectedAssetType === p.key;
-              return (
+              const handleCenterOnUser = () => {
+    if (!mapReady || !webViewRef.current || !userCoords) return;
+    const script = `window.centerOnUser && window.centerOnUser(${userCoords.lat}, ${userCoords.lng}); true;`;
+    webViewRef.current.injectJavaScript(script);
+  };
+
+  const selectedLat = selectedIssue?.lat ?? selectedAsset?.lat;
+  const selectedLng = selectedIssue?.lng ?? selectedAsset?.lng;
+  const selectedIssueDistance = useMemo(() => {
+    if (
+      !userCoords ||
+      typeof selectedLat !== 'number' ||
+      typeof selectedLng !== 'number'
+    ) {
+      return null;
+    }
+    return calculateHaversineMeters(
+      userCoords.lat,
+      userCoords.lng,
+      selectedLat,
+      selectedLng
+    );
+  }, [userCoords, selectedLat, selectedLng]);
+
+  const canUpdateSelectedDefect = Boolean(
+    selectedIssue &&
+      selectedIssue.status !== 'Verified Closed' &&
+      ((selectedIssueDistance !== null &&
+        selectedIssueDistance <= PROXIMITY_RADIUS_METERS) ||
+        returnedFromNavIssueId === selectedIssue.id)
+  );
+
+  return (
                 <Pressable
                   key={p.key}
                   onPress={() =>
@@ -296,6 +432,16 @@ export default function CitizenMapScreen() {
           </View>
         ) : null}
 
+        {userCoords ? (
+          <Pressable
+            onPress={handleCenterOnUser}
+            style={({ pressed }) => [styles.recenterBtn, pressed && { opacity: 0.85 }]}
+            accessibilityLabel="Center map on my location"
+          >
+            <Crosshair size={18} color={COLORS.bark} />
+          </Pressable>
+        ) : null}
+
         <Pressable
           onPress={() => router.push('/(tabs)/report')}
           style={({ pressed }) => [styles.fab, pressed && { opacity: 0.9 }]}
@@ -310,6 +456,20 @@ export default function CitizenMapScreen() {
         onClose={() => setSheetVisible(false)}
         issue={selectedIssue}
         asset={selectedAsset}
+        distanceMeters={selectedIssueDistance}
+        canUpdateDefect={canUpdateSelectedDefect}
+        onNavigateToDefect={(navLat, navLng, navIssue) => {
+          if (navIssue?.id) {
+            setNavigatedIssueId(navIssue.id);
+          }
+          openDefectNavigation(navLat, navLng);
+        }}
+        onUpdateDefect={(issueToUpdate) =>
+          router.push({
+            pathname: '/verify-issue/[id]',
+            params: { id: issueToUpdate.id },
+          } as never)
+        }
         onReportNearby={() => router.push('/(tabs)/report')}
       />
     </View>
@@ -452,6 +612,24 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
+  },
+  recenterBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 72,
+    width: 44,
+    height: 44,
+    borderRadius: RADII.full,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
+    shadowColor: COLORS.bark,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 4,
   },
   fab: {
     position: 'absolute',

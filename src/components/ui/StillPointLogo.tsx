@@ -1,4 +1,5 @@
 import React from 'react';
+import { resolvePublicUrl } from '@/lib/utils';
 
 export interface StillPointLogoProps {
   /** Size in pixels (height of the logo) or preset string */
@@ -57,7 +58,7 @@ export function StillPointLogo({
   return (
     <div className={`inline-flex flex-col items-center ${className}`}>
       <img
-        src={imageSrc}
+        src={resolvePublicUrl(imageSrc)}
         alt="STILL POINT"
         style={{ height: `${pixelHeight}px`, width: 'auto' }}
         className={`object-contain shrink-0 transition-opacity duration-200 ${imageClassName}`}

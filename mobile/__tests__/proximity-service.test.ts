@@ -66,7 +66,9 @@ import {
   findEligibleNearbyIssues,
   PROXIMITY_COOLDOWN_MS,
   ProximityCooldownStore,
+  ProximityStateTracker,
 } from '@/lib/proximity-service';
+import { evaluateSubmissionLock } from '@/lib/submission-guard';
 import { Issue } from '@/types';
 
 function makeIssue(overrides: Partial<Issue>): Issue {
@@ -99,6 +101,7 @@ function createProximityAndUpdateMockDb(): SQLiteDatabaseLike {
     current_status: string;
     assessment: string;
     comment: string;
+    ai_override: number;
     photo_uri: string;
     lat: number | null;
     lng: number | null;
@@ -141,6 +144,7 @@ function createProximityAndUpdateMockDb(): SQLiteDatabaseLike {
           current_status,
           assessment,
           comment,
+          ai_override,
           photo_uri,
           lat,
           lng,
@@ -153,6 +157,7 @@ function createProximityAndUpdateMockDb(): SQLiteDatabaseLike {
           current_status: String(current_status),
           assessment: String(assessment),
           comment: String(comment),
+          ai_override: Number(ai_override),
           photo_uri: String(photo_uri),
           lat: lat as number | null,
           lng: lng as number | null,
@@ -475,5 +480,98 @@ describe('100m Proximity Alerts & Pre-Existing Defect Updates', () => {
     const syncedRow = await queue.getIssueUpdateById(queued.id);
     expect(syncedRow?.synced).toBe(true);
     expect(syncedRow?.syncStatus).toBe('synced');
+  });
+
+  it('tracks persistent 100m proximity badge state and hides when leaving radius or updating issue', () => {
+    const tracker = new ProximityStateTracker();
+    const issueNear = makeIssue({
+      id: 'issue-badge-near',
+      reported_by: 'other-citizen',
+      lat: 12.9788,
+      lng: 77.6408,
+    });
+
+    // Inside 100m radius (~44m away)
+    tracker.updateLocation(
+      { lat: userLat, lng: userLng, accuracy: 12 },
+      [issueNear],
+      'signed-in-user'
+    );
+    expect(tracker.getState().activeMatch?.issue.id).toBe('issue-badge-near');
+    expect(tracker.getState().userCoords).toEqual({
+      lat: userLat,
+      lng: userLng,
+      accuracy: 12,
+    });
+
+    // Moves outside 100m radius (~250m north) -> badge clears automatically
+    tracker.updateLocation(
+      { lat: 12.981, lng: userLng, accuracy: 12 },
+      [issueNear],
+      'signed-in-user'
+    );
+    expect(tracker.getState().activeMatch).toBeNull();
+
+    // Moves back inside 100m, then marks issue updated -> stays hidden
+    tracker.updateLocation(
+      { lat: userLat, lng: userLng, accuracy: 12 },
+      [issueNear],
+      'signed-in-user'
+    );
+    expect(tracker.getState().activeMatch?.issue.id).toBe('issue-badge-near');
+
+    tracker.markIssueUpdated('issue-badge-near');
+    expect(tracker.getState().activeMatch).toBeNull();
+  });
+
+  it('locks submission on AI rejection, unlocks on manual override, and records ai_override flag', async () => {
+    const rejectedReport = {
+      is_public_infrastructure: false,
+      rejection_reason: 'Photo depicts an indoor coffee mug.',
+    };
+
+    const lockedState = evaluateSubmissionLock(rejectedReport, false);
+    expect(lockedState.isBlockedByAi).toBe(true);
+    expect(lockedState.isSubmitDisabled).toBe(true);
+    expect(lockedState.warningReason).toContain('indoor coffee mug');
+
+    const unlockedState = evaluateSubmissionLock(rejectedReport, true);
+    expect(unlockedState.isBlockedByAi).toBe(true);
+    expect(unlockedState.isSubmitDisabled).toBe(false);
+
+    const statusInserts: Array<Record<string, unknown>> = [];
+    const mockSupabase: VerificationSupabaseLike = {
+      auth: {
+        getUser: async () => ({ data: { user: { id: 'citizen-override-1' } } }),
+      },
+      from(table: string) {
+        return {
+          async insert(values: Record<string, unknown>) {
+            if (table === 'status_updates') {
+              statusInserts.push(values);
+            }
+            return { error: null };
+          },
+        };
+      },
+    };
+
+    const res = await submitExistingIssueVerificationUpdate(
+      {
+        issueId: 'issue-override-check',
+        currentStatus: 'Reported',
+        assessment: 'Still unresolved',
+        comment: 'Confirmed defect at rear pillar',
+        aiOverride: true,
+        uploadedUrl: 'https://storage.example/infrastructure-media/override.jpg',
+        lat: userLat,
+        lng: userLng,
+      },
+      { supabaseClient: mockSupabase }
+    );
+
+    expect(res.success).toBe(true);
+    expect(statusInserts).toHaveLength(1);
+    expect(String(statusInserts[0].notes)).toContain('[ai_override: true]');
   });
 });

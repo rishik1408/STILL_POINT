@@ -616,6 +616,7 @@ export interface SubmitVerificationUpdateInput {
   currentStatus: IssueStatus;
   assessment: ProximityAssessment;
   comment?: string;
+  aiOverride?: boolean;
   photoUri?: string | null;
   uploadedUrl?: string | null;
   lat?: number | null;
@@ -728,6 +729,9 @@ export async function submitExistingIssueVerificationUpdate(
       noteParts.push(
         `GPS: ${input.lat.toFixed(5)}, ${input.lng.toFixed(5)}`
       );
+    }
+    if (input.aiOverride) {
+      noteParts.push('[ai_override: true]');
     }
     if (mediaUrl) {
       noteParts.push(`Photo: ${mediaUrl}`);

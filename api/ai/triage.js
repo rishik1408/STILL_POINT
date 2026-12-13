@@ -24,6 +24,58 @@ function extractInlineImageData(imageUrl) {
   return { mimeType: match[1], data: match[2] };
 }
 
+const STRICT_TRIAGE_GATEKEEPER = `STEP 1 GATEKEEPER (MANDATORY):
+First verify whether the image genuinely depicts OUTDOOR PUBLIC CIVIC INFRASTRUCTURE or a public utility defect (roads, footpaths, streetlights, drains, bus shelters/benches, civic signage, public waste, overbridges, or railings).
+Explicitly REJECT random photos, brand logos, indoor personal items, selfies, documents, or screenshots.
+If rejected, NEVER force-classify into "Pothole" — set "is_public_infrastructure": false, provide a clear "rejection_reason", and set "detections": [].
+
+Respond ONLY with valid JSON:
+{
+  "is_public_infrastructure": boolean,
+  "relevance_confidence": number between 0.0 and 1.0,
+  "rejection_reason": "Empty string if valid public infrastructure, otherwise concise reason for rejection",
+  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
+  "severity": 1 | 2 | 3 | 4,
+  "confidence": number between 0.5 and 0.99,
+  "description": "Technical engineering summary, or explanation why image is unrelated",
+  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
+  "suggested_action": "Prescribed civil repair methodology"
+}`;
+
+function formatTriageReport(parsed, meta) {
+  const isPublicInfra = parsed.is_public_infrastructure !== false;
+  const confidence = Number(parsed.confidence) || (isPublicInfra ? 0.94 : 0.95);
+  const relevanceConfidence = Number(parsed.relevance_confidence) || confidence;
+  const rejectionReason =
+    typeof parsed.rejection_reason === 'string' && parsed.rejection_reason.trim()
+      ? parsed.rejection_reason.trim()
+      : !isPublicInfra
+        ? parsed.description || 'Uploaded image does not depict outdoor public civic infrastructure.'
+        : null;
+
+  return {
+    defect_category: parsed.defect_category || 'Pothole',
+    severity: isPublicInfra ? Number(parsed.severity) || 3 : 1,
+    confidence,
+    technical_summary: isPublicInfra
+      ? parsed.description || 'Surface asphalt defect identified.'
+      : rejectionReason,
+    description: isPublicInfra
+      ? parsed.description || 'Surface asphalt defect identified.'
+      : rejectionReason,
+    repair_urgency: isPublicInfra ? parsed.repair_urgency || 'High (SLA 14 Days)' : 'Standard (SLA 30 Days)',
+    suggested_action: isPublicInfra
+      ? parsed.suggested_action || 'Bituminous resurfacing and compaction.'
+      : 'Capture a clear outdoor photo of the public infrastructure asset.',
+    detections: isPublicInfra ? undefined : [],
+    is_public_infrastructure: isPublicInfra,
+    relevance_confidence: relevanceConfidence,
+    rejection_reason: rejectionReason,
+    vision_model: meta.visionModel,
+    provider: meta.provider,
+  };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -69,15 +121,7 @@ export default async function handler(req, res) {
             messages: [
               {
                 role: 'system',
-                content: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP). Respond ONLY with valid JSON:
-{
-  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
-  "severity": 1 | 2 | 3 | 4,
-  "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary",
-  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology"
-}`,
+                content: `You are an expert civil engineering infrastructure inspector for STILL POINT (Bengaluru BBMP).\n${STRICT_TRIAGE_GATEKEEPER}`,
               },
               { role: 'user', content: userContent },
             ],
@@ -93,17 +137,10 @@ export default async function handler(req, res) {
             return res.status(200).json({
               success: true,
               source: 'groq_qwen_vision',
-              report: {
-                defect_category: parsed.defect_category || 'Pothole',
-                severity: Number(parsed.severity) || 3,
-                confidence: Number(parsed.confidence) || 0.94,
-                technical_summary: parsed.description || 'Surface asphalt defect identified.',
-                description: parsed.description || 'Surface asphalt defect identified.',
-                repair_urgency: parsed.repair_urgency || 'High (SLA 14 Days)',
-                suggested_action: parsed.suggested_action || 'Bituminous resurfacing and compaction.',
-                vision_model: GROQ_VISION_MODEL,
+              report: formatTriageReport(parsed, {
+                visionModel: GROQ_VISION_MODEL,
                 provider: 'groq',
-              },
+              }),
             });
           }
         }
@@ -122,15 +159,7 @@ export default async function handler(req, res) {
         const inline = extractInlineImageData(resolvedImage);
         const parts = [
           {
-            text: `You are an expert civil engineering inspector for STILL POINT (Bengaluru BBMP). Inspect defect at Lat ${lat}, Lng ${lng}. Notes: "${userNotes}". Return ONLY valid JSON:
-{
-  "defect_category": "Pothole" | "Broken Footpath Slab" | "Damaged Bus Shelter" | "Missing Railing" | "Lighting Failure" | "Drainage Blockage",
-  "severity": 1 | 2 | 3 | 4,
-  "confidence": number between 0.8 and 0.99,
-  "description": "Technical engineering summary",
-  "repair_urgency": "Immediate (SLA 14 Days)" | "High (SLA 14 Days)" | "Standard (SLA 30 Days)",
-  "suggested_action": "Prescribed civil repair methodology"
-}`,
+            text: `You are an expert civil engineering inspector for STILL POINT (Bengaluru BBMP). Inspect defect at Lat ${lat}, Lng ${lng}. Notes: "${userNotes}".\n${STRICT_TRIAGE_GATEKEEPER}`,
           },
         ];
         if (inline) {
@@ -157,17 +186,10 @@ export default async function handler(req, res) {
             return res.status(200).json({
               success: true,
               source: 'gemini_vision',
-              report: {
-                defect_category: parsed.defect_category || 'Pothole',
-                severity: Number(parsed.severity) || 3,
-                confidence: Number(parsed.confidence) || 0.92,
-                technical_summary: parsed.description || 'Infrastructure defect identified by Gemini Vision.',
-                description: parsed.description || 'Infrastructure defect identified by Gemini Vision.',
-                repair_urgency: parsed.repair_urgency || 'High (SLA 14 Days)',
-                suggested_action: parsed.suggested_action || 'Dispatch BBMP ward maintenance crew.',
-                vision_model: GEMINI_VISION_MODEL,
+              report: formatTriageReport(parsed, {
+                visionModel: GEMINI_VISION_MODEL,
                 provider: 'gemini_vision',
-              },
+              }),
             });
           }
         }

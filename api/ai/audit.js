@@ -17,6 +17,47 @@ function parseModelJson(raw) {
   }
 }
 
+const STRICT_AUDIT_PROMPT = `You are the STILL POINT AI Repair Auditor.
+STEP 1 LOCATION & SUBJECT CHECK (MANDATORY):
+First verify that BOTH the Before image and the After image depict the SAME physical outdoor location and public infrastructure asset.
+If the After image is unrelated (e.g., webpage screenshot, chart, logo, indoor object, selfie, or different scene), NEVER hallucinate matching features — immediately return "is_related": false, "verdict": "Invalid Evidence", and explain why.
+
+Respond ONLY with valid JSON:
+{
+  "is_related": boolean,
+  "verdict": "Resolved" | "Partially Patched" | "Unresolved" | "Invalid Evidence",
+  "confidence": number between 0.0 and 0.99,
+  "rejection_reason": "Empty string if related, else concise explanation",
+  "reasoning": "Technical comparison or mismatch explanation",
+  "recommendations": "Closure, remediation, or re-upload recommendation"
+}`;
+
+function formatAuditPayload(parsed) {
+  const isRelated = parsed.is_related !== false && parsed.verdict !== 'Invalid Evidence';
+  const verdict = isRelated ? parsed.verdict || 'Resolved' : 'Invalid Evidence';
+  const rejectionReason =
+    typeof parsed.rejection_reason === 'string' && parsed.rejection_reason.trim()
+      ? parsed.rejection_reason.trim()
+      : !isRelated
+        ? 'After photo does not depict the same outdoor public infrastructure asset.'
+        : null;
+  return {
+    verdict,
+    confidence: Number(parsed.confidence) || 0.94,
+    is_related: isRelated,
+    rejection_reason: rejectionReason,
+    reasoning:
+      parsed.reasoning ||
+      rejectionReason ||
+      'Surface restoration evaluated against baseline condition.',
+    recommendations:
+      parsed.recommendations ||
+      (!isRelated
+        ? 'Reject submission and upload an on-site repair photo matching the reported asset.'
+        : 'Authorize ticket closure in BBMP registry.'),
+  };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -63,13 +104,7 @@ export default async function handler(req, res) {
             messages: [
               {
                 role: 'system',
-                content: `You are the STILL POINT AI Repair Auditor. Respond ONLY with valid JSON:
-{
-  "verdict": "Resolved" | "Partially Patched" | "Unresolved",
-  "confidence": number between 0.85 and 0.99,
-  "reasoning": "Technical comparison",
-  "recommendations": "Closure or remediation recommendation"
-}`,
+                content: STRICT_AUDIT_PROMPT,
               },
               { role: 'user', content: userContent },
             ],
@@ -85,12 +120,7 @@ export default async function handler(req, res) {
             return res.status(200).json({
               success: true,
               source: 'groq_qwen_vision',
-              audit: {
-                verdict: parsed.verdict || 'Resolved',
-                confidence: Number(parsed.confidence) || 0.95,
-                reasoning: parsed.reasoning || 'Surface restored flush to surrounding grade.',
-                recommendations: parsed.recommendations || 'Authorize ticket closure in BBMP registry.',
-              },
+              audit: formatAuditPayload(parsed),
             });
           }
         }
@@ -118,13 +148,7 @@ export default async function handler(req, res) {
                 role: 'user',
                 parts: [
                   {
-                    text: `You are the STILL POINT AI Repair Auditor (BBMP Bengaluru). Defect: ${defectCategory}. Return ONLY valid JSON:
-{
-  "verdict": "Resolved" | "Partially Patched" | "Unresolved",
-  "confidence": number between 0.85 and 0.99,
-  "reasoning": "Technical comparison",
-  "recommendations": "Closure recommendation"
-}`,
+                    text: `${STRICT_AUDIT_PROMPT}\nDefect Category: ${defectCategory}. Compare Before (${beforeUrl}) and After (${afterUrl}) photos.`,
                   },
                 ],
               },
@@ -140,12 +164,7 @@ export default async function handler(req, res) {
             return res.status(200).json({
               success: true,
               source: 'gemini_vision',
-              audit: {
-                verdict: parsed.verdict || 'Resolved',
-                confidence: Number(parsed.confidence) || 0.94,
-                reasoning: parsed.reasoning || 'Gemini Vision verified repair completion.',
-                recommendations: parsed.recommendations || 'Authorize closure in BBMP registry.',
-              },
+              audit: formatAuditPayload(parsed),
             });
           }
         }

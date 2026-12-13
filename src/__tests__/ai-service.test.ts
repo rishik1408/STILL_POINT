@@ -5,6 +5,7 @@ import {
   GEMINI_VISION_MODEL,
   GROQ_VISION_MODEL,
 } from '@/lib/ai-service';
+import { evaluateSubmissionLock, getAuditBadgeMeta } from '@/lib/submission-guard';
 
 describe('Web AI Triage Cascade (Groq Primary -> Gemini Fallback -> Heuristics)', () => {
   it('uses Groq qwen/qwen3.8-27b as primary vision model when VITE_GROQ_API_KEY is valid', async () => {
@@ -183,5 +184,77 @@ describe('Web AI Triage Cascade (Groq Primary -> Gemini Fallback -> Heuristics)'
     expect(audit.provider).toBe('gemini_vision');
     expect(audit.verdict).toBe('Partially Patched');
     expect(audit.confidence).toBe(0.91);
+  });
+
+  it('rejects non-infrastructure photos cleanly and flags unrelated after photos as Invalid Evidence', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  is_public_infrastructure: false,
+                  relevance_confidence: 0.97,
+                  rejection_reason: 'Selfie inside an apartment does not depict outdoor public infrastructure.',
+                  defect_category: 'Pothole',
+                  severity: 1,
+                  confidence: 0.97,
+                  description: 'Indoor portrait photo.',
+                }),
+              },
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  is_related: false,
+                  verdict: 'Invalid Evidence',
+                  confidence: 0.99,
+                  rejection_reason: 'After image is a web dashboard chart rather than the pavement site.',
+                  reasoning: 'Baseline street surface and submitted chart image are unrelated.',
+                }),
+              },
+            },
+          ],
+        }),
+      });
+
+    const rejectedReport = await analyzeDefectPhoto(
+      { imageBase64: 'data:image/jpeg;base64,ZmFrZQ==', lat: 12.97, lng: 77.59 },
+      { groqApiKey: 'gsk_test_gatekeeper', fetchImpl: mockFetch as unknown as typeof fetch, skipSameOriginProxy: true }
+    );
+    expect(rejectedReport.is_public_infrastructure).toBe(false);
+    expect(rejectedReport.detections).toEqual([]);
+    expect(rejectedReport.rejection_reason).toContain('Selfie');
+
+    const lockBefore = evaluateSubmissionLock(rejectedReport, false);
+    expect(lockBefore.isBlockedByAi).toBe(true);
+    expect(lockBefore.isSubmitDisabled).toBe(true);
+    expect(evaluateSubmissionLock(rejectedReport, true).isSubmitDisabled).toBe(false);
+
+    const invalidAudit = await auditRepairPair(
+      'https://example.com/before.jpg',
+      'https://example.com/chart.png',
+      'Pothole',
+      { groqApiKey: 'gsk_test_audit', fetchImpl: mockFetch as unknown as typeof fetch, skipSameOriginProxy: true }
+    );
+    expect(invalidAudit.is_related).toBe(false);
+    expect(invalidAudit.verdict).toBe('Invalid Evidence');
+    expect(evaluateSubmissionLock(invalidAudit, false).isSubmitDisabled).toBe(true);
+
+    // Ensure "Standard Met" NEVER renders for Unresolved or Invalid Evidence
+    expect(getAuditBadgeMeta('Resolved', true).label).toBe('Standard Met');
+    expect(getAuditBadgeMeta('Unresolved', true).label).toBe('Unresolved');
+    expect(getAuditBadgeMeta('Invalid Evidence', false).label).toBe('Invalid Evidence');
+    expect(getAuditBadgeMeta('Resolved', false).label).toBe('Invalid Evidence');
   });
 });
