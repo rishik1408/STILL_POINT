@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { MapView } from '@/components/map/MapView';
 import { AssetDetailSlideOver } from '@/components/map/AssetDetailSlideOver';
 import { fetchAssets, fetchIssues, fetchAuthorities } from '@/lib/data-service';
 import { applyRealtimeIssueEvent, subscribeToIssuesRealtime } from '@/lib/realtime-issues';
 import { Asset, Issue, Authority } from '@/types';
-import { Filter, Layers, AlertCircle, RefreshCw } from 'lucide-react';
+import { Filter, Layers, AlertCircle, RefreshCw, Camera } from 'lucide-react';
 import { Button } from '@/components/ui/shared';
 import { MAP_DEFAULT_CENTER } from '@/lib/constants';
 
@@ -131,6 +132,13 @@ export function UserMapPage() {
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Refresh</span>
           </Button>
+
+          <Link to="/user/report">
+            <Button variant="clay" size="sm" className="gap-1.5 shadow-sm">
+              <Camera className="w-3.5 h-3.5" />
+              <span>Report Defect</span>
+            </Button>
+          </Link>
         </div>
       </div>
 

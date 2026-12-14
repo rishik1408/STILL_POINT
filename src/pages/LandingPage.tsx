@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import { StillPointLogo } from '@/components/ui/StillPointLogo';
 import { TechText } from '@/components/reactbits/TechText';
 import { MagicRings } from '@/components/reactbits/MagicRings';
+import { PipelineStageVisual } from '@/components/landing/PipelineStageVisual';
 import { Button, Card } from '@/components/ui/shared';
-import { resolvePublicUrl } from '@/lib/utils';
 import {
   Camera,
   CheckCircle2,
@@ -36,24 +36,32 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
       shortTitle: 'Photo + EXIF',
       tag: 'Zero Friction',
       description:
-        'A citizen snaps an on-site photo. High-precision latitude, longitude, and timestamp are extracted directly from device camera GPS telemetry with geotag watermarking.',
+        'Capture an on-site hazard photo in seconds. GPS coordinates, timestamp, and street location are stamped automatically.',
+      highlights: [
+        'Extracts exact latitude & longitude from camera telemetry',
+        'Watermarks photo with verified location & timestamp',
+        'Caches drafts offline when cellular signal drops',
+      ],
       detail: {
         metric: '12.9716° N, 77.5946° E',
         sub: 'EXIF camera telemetry · Bengaluru',
-        code: `{\n  "source": "camera_gps_exif",\n  "lat": 12.9716,\n  "lng": 77.5946,\n  "asset_hint": "MG Road / Vidhana Soudha Corridor"\n}`,
       },
-      image: '/images/bengaluru/shivajinagar-bus-station.jpg',
+      image: '/images/bengaluru/bengaluru-road-potholes.jpg',
     },
     {
       title: 'AI Vision Triage & Gatekeeper',
       shortTitle: 'Vision AI',
       tag: 'Schema-Enforced',
       description:
-        'Multimodal vision models verify public-infrastructure relevance, classify surface degradation, calculate severity (1–4), and prescribe BBMP repair methodology.',
+        'Vision AI confirms the photo shows real public infrastructure, classifies the defect, and scores its severity.',
+      highlights: [
+        'Rejects unrelated selfies, logos, or off-topic photos',
+        'Assigns severity (1–4) and statutory BBMP SLA window',
+        'Drafts a clear repair method for field engineers',
+      ],
       detail: {
         metric: 'Severity 3 / 4 · High Risk',
         sub: '14-day statutory SLA assigned',
-        code: `{\n  "is_public_infrastructure": true,\n  "defect_category": "Pothole",\n  "severity": 3,\n  "confidence": 0.94,\n  "action": "Bituminous cold-mix tack coat compaction"\n}`,
       },
       image: '/images/bengaluru/peenya-metro-barrier-hazard.jpg',
     },
@@ -62,11 +70,15 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
       shortTitle: 'PostGIS Route',
       tag: '8 BBMP Zones',
       description:
-        'The GPS coordinate is resolved against non-overlapping 8-zone BBMP municipal boundary polygons and dispatched to the designated Ward Executive Engineer.',
+        'Coordinates are matched against 8 non-overlapping BBMP zone boundaries and routed straight to the responsible engineer.',
+      highlights: [
+        'Exact point-in-polygon matching across all 8 BBMP zones',
+        'Zero manual triage or misrouted municipal tickets',
+        'Instant live sync to the Officials Command Console',
+      ],
       detail: {
         metric: 'BBMP East · Indiranagar',
         sub: 'Road Infrastructure Division',
-        code: `{\n  "ward_name": "BBMP East Zone",\n  "engineer": "Er. K. Ramesh",\n  "email": "ee.east@bbmp.gov.in",\n  "routing": "ST_Contains(bbmp_polygon, point)"\n}`,
       },
       image: '/images/bengaluru/kr-puram-hanging-bridge.jpg',
     },
@@ -75,11 +87,15 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
       shortTitle: 'Closed-Loop Audit',
       tag: 'Verified Proof',
       description:
-        'Upon repair completion, the site engineer uploads the "After" photo. AI Auditor compares Before vs. After evidence before authorizing ticket closure.',
+        'Once repaired, the engineer uploads an After photo. AI compares Before vs. After evidence before closing the ticket.',
+      highlights: [
+        'Side-by-side visual check of the exact defect site',
+        'Blocks closure if repair evidence is incomplete or unrelated',
+        'Updates public asset health and ward SLA scorecards',
+      ],
       detail: {
         metric: 'Resolved · 96% Rigor',
         sub: 'Full surface reinstatement confirmed',
-        code: `{\n  "audit_verdict": "Resolved",\n  "confidence": 0.96,\n  "status": "Verified Closed",\n  "remedial_action": "None required"\n}`,
       },
       image: '/images/bengaluru/mg-road-metro-repaired.jpg',
     },
@@ -118,7 +134,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
             radiusStep={0.09}
             expansion={0.08}
             taper={1.35}
-            opacity={0.46}
+            opacity={0.6}
             hoverScale={1.15}
             hoverIntensity={0.85}
             parallax={0.04}
@@ -135,21 +151,27 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
         </div>
 
         {/* Hero Foreground */}
-        <div className="relative z-10 max-w-6xl mx-auto px-6 lg:px-8 pt-12 sm:pt-16 pb-20 sm:pb-24 text-center">
-          {/* Separated Eye Logo Emblem */}
-          <div className="flex flex-col items-center justify-center">
-            <div className="inline-flex items-center justify-center p-4 sm:p-5 rounded-3xl bg-white/85 backdrop-blur-md border border-[#E4E0D6] shadow-[0_8px_30px_rgba(38,48,42,0.08)] mb-4 transition-transform duration-300 hover:scale-105">
-              <StillPointLogo variant="mark" size={60} />
+        <div className="relative z-10 max-w-6xl mx-auto px-6 lg:px-8 min-h-[640px] sm:min-h-[700px] py-12 sm:py-16 flex flex-col items-center justify-center text-center">
+          {/* Top Jurisdiction Pill */}
+          <div className="mb-6 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 backdrop-blur-sm border border-[#E4E0D6] text-[11px] font-semibold text-[#5E6F63] shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-[#C58A66] animate-pulse" />
+            <span>Public Infrastructure Asset Monitoring System · Bengaluru (BBMP)</span>
+          </div>
+
+          {/* Separated Transparent Eye Logo + Bigger TechText Centered in MagicRings */}
+          <div className="w-full flex flex-col items-center justify-center mb-4">
+            <div className="inline-flex items-center justify-center mb-2 transition-transform duration-300 hover:scale-105">
+              <StillPointLogo variant="mark" size={84} />
             </div>
 
             {/* Interactive TechText Wordmark */}
-            <div className="w-full max-w-4xl mx-auto h-24 sm:h-32 md:h-40">
+            <div className="w-full max-w-5xl mx-auto h-28 sm:h-36 md:h-44">
               <TechText
                 text="STILL POINT"
-                fontFamily="'Plus Jakarta Sans', Inter, sans-serif"
-                fontWeight={800}
-                fontSize={126}
-                letterSpacing={-0.04}
+                fontFamily="'Barriecito', cursive"
+                fontWeight={400}
+                fontSize={148}
+                letterSpacing={0.02}
                 color="#26302A"
                 accentColor="#C58A66"
                 reveal="letter"
@@ -169,21 +191,21 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
                 speed={0.9}
               />
             </div>
-
-            <div className="mt-1 mb-6 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/80 backdrop-blur-sm border border-[#E4E0D6] text-[11px] font-semibold text-[#5E6F63] shadow-sm">
-              <span className="w-2 h-2 rounded-full bg-[#C58A66] animate-pulse" />
-              <span>Public Infrastructure Asset Monitoring System · Bengaluru (BBMP)</span>
-            </div>
           </div>
 
           {/* Editorial Headline */}
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-heading font-extrabold text-[#26302A] tracking-tight leading-[1.08] max-w-4xl mx-auto">
-            Report, Route &amp; Verify Public Infrastructure Repairs.
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-heading font-extrabold text-[#26302A] tracking-tight leading-[1.12] max-w-4xl mx-auto">
+            <span className="block sm:whitespace-nowrap">
+              From Citizen <span style={{ color: '#C58B66' }}>Report</span>
+            </span>
+            <span className="block">
+              to Verified <span style={{ color: '#989E98' }}>Repair.</span>
+            </span>
           </h1>
 
           {/* Subtitle */}
           <p className="mt-5 text-base sm:text-lg text-[#4D5E52] max-w-2xl mx-auto leading-relaxed font-normal">
-            Snap a geotagged photo in 60 seconds, classify defects with multimodal Vision AI, route deterministically across 8 BBMP zones, and verify repairs with paired before-and-after audits.
+            Turn geotagged civic reports into AI-triaged dispatches and verified repairs.
           </p>
 
           {/* Dual CTAs */}
@@ -191,7 +213,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
             <Link to="/user/report" className="w-full sm:w-auto">
               <Button variant="clay" size="lg" className="w-full sm:w-auto gap-2.5 shadow-md hover:shadow-lg">
                 <Camera className="w-5 h-5" />
-                <span>Report Defect in 60s</span>
+                <span>Report Defect</span>
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </Link>
@@ -203,7 +225,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
               className="w-full sm:w-auto gap-2.5 bg-white/80 backdrop-blur-sm border-[#26302A]/30 text-[#26302A] hover:bg-white shadow-sm"
             >
               <Download className="w-5 h-5 text-[#C58A66]" />
-              <span>Download Mobile App (PWA)</span>
+              <span>Download App</span>
             </Button>
           </div>
 
@@ -311,28 +333,20 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
         {/* Active Stage Details Card */}
         <Card variant="white" className="p-6 sm:p-8 lg:p-10 border-[#E4E0D6] shadow-sm overflow-hidden">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {/* Visual Photo & Telemetry HUD */}
+            {/* Visual Photo & Looping Stage Animation */}
             <div className="lg:col-span-6">
-              <div className="h-72 sm:h-88 rounded-2xl overflow-hidden border border-[#E4E0D6] bg-[#EDE9E0] relative group">
-                <img
-                  src={resolvePublicUrl(stages[activeStage].image)}
-                  alt={stages[activeStage].title}
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
-                <div className="absolute inset-x-3 bottom-3 p-3.5 rounded-xl bg-[#1A221D]/90 backdrop-blur-md border border-white/10 text-[#F6F4EF] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                  <span className="text-xs font-semibold truncate">
-                    {stages[activeStage].detail.metric}
-                  </span>
-                  <span className="text-[11px] font-mono text-[#A3AD9C]">
-                    {stages[activeStage].detail.sub}
-                  </span>
-                </div>
-              </div>
+              <PipelineStageVisual
+                activeStage={activeStage}
+                image={stages[activeStage].image}
+                title={stages[activeStage].title}
+                metric={stages[activeStage].detail.metric}
+                sub={stages[activeStage].detail.sub}
+              />
             </div>
 
-            {/* Stage Description & JSON Telemetry */}
+            {/* Stage Description & Key Highlights */}
             <div className="lg:col-span-6 space-y-5">
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold uppercase tracking-wider text-[#C58A66]">
                   <Cpu className="w-3.5 h-3.5" /> Stage 0{activeStage + 1} Architecture
                 </span>
@@ -344,19 +358,14 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
                 </p>
               </div>
 
-              {/* JSON Snippet Terminal */}
-              <div className="rounded-2xl bg-[#1A221D] text-[#F6F4EF] p-4 sm:p-5 text-xs font-mono overflow-x-auto border border-[#34423A] shadow-inner">
-                <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[#34423A] text-[#A3AD9C]">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#C58A66]" />
-                    <span>Telemetry Payload</span>
-                  </div>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-[#26302A] text-[#A3AD9C]">
-                    JSON Schema Verified
-                  </span>
-                </div>
-                <pre className="leading-relaxed text-[#E4E0D6]">{stages[activeStage].detail.code}</pre>
-              </div>
+              <ul className="space-y-2.5 pt-1">
+                {stages[activeStage].highlights.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5 text-sm text-[#26302A]">
+                    <CheckCircle2 className="w-4 h-4 text-[#5E6F63] shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
 
               {/* Actions */}
               <div className="flex flex-wrap items-center gap-3 pt-1">

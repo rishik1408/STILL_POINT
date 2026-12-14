@@ -15,6 +15,7 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
   const { user, profile, isDemo, signOut } = useAuth();
 
   const navLinks = [
+    { label: 'Dashboard', href: '/user' },
     { label: 'Live Map', href: '/user/map' },
     { label: 'Report Defect', href: '/user/report' },
     { label: 'Asset Registry', href: '/user/registry' },
@@ -27,19 +28,14 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
       <div className="max-w-7xl mx-auto px-6 lg:px-8 h-18 py-3 flex items-center justify-between gap-4">
         {/* Brand / Separated Eye Mark + Wordmark */}
         <Link to="/" className="flex items-center gap-3 group focus:outline-none shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-white border border-[#E4E0D6] shadow-sm flex items-center justify-center group-hover:border-[#C58A66] transition-colors">
-            <StillPointLogo variant="mark" size={28} />
+          <div className="w-10 h-10 flex items-center justify-center group-hover:opacity-80 transition-opacity">
+            <StillPointLogo variant="mark" size={32} />
           </div>
           <div className="flex flex-col">
-            <div className="flex items-center gap-2">
-              <span className="font-heading font-extrabold text-base tracking-tight text-[#26302A]">
-                STILL POINT
-              </span>
-              <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-[#E4E0D6]/80 text-[10px] font-mono font-semibold text-[#5E6F63]">
-                PIAMS
-              </span>
-            </div>
-            <span className="text-[10px] font-medium tracking-wider uppercase text-[#5E6F63] hidden sm:block">
+            <span className="font-brand text-xl tracking-wide text-[#26302A] leading-none">
+              STILL POINT
+            </span>
+            <span className="text-[10px] font-medium tracking-wider uppercase text-[#5E6F63] hidden sm:block mt-0.5">
               Bengaluru Civic Intelligence
             </span>
           </div>

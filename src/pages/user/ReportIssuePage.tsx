@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, Button, Input, Select, Textarea, StepIndicator, SeverityBadge } from '@/components/ui/shared';
 import { analyzeDefectPhoto, draftAuthorityNotice, getDefaultSuggestedAction } from '@/lib/ai-service';
 import { createIssue, routeIssueToAuthority, uploadMediaFile, findNearestAsset } from '@/lib/data-service';
@@ -13,10 +13,14 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Crosshair,
   Lock,
   MapPin,
   Navigation,
+  Share2,
   ShieldCheck,
   Sparkles,
   Unlock,
@@ -25,10 +29,9 @@ import {
 import { useAuth } from '@/lib/hooks/use-auth';
 import { fileToCompressedBase64, imageUrlToCompressedBase64, resolvePublicUrl } from '@/lib/utils';
 
-// Verified Bengaluru Civic Defect Samples
 const REAL_SAMPLE_DEFECTS = [
   {
-    name: 'Asphalt Potholes (Bellandur / Outer Ring Road)',
+    name: 'Asphalt Potholes (Bellandur ORR)',
     category: 'Pothole' as DefectCategory,
     lat: 12.9304,
     lng: 77.6784,
@@ -36,7 +39,7 @@ const REAL_SAMPLE_DEFECTS = [
     notes: 'Deep asphalt pavement craters and surface fatigue along Bengaluru Outer Ring Road corridor.',
   },
   {
-    name: 'Damaged Pedestrian Sidewalk (Indiranagar / MG Rd)',
+    name: 'Broken Footpath (Indiranagar)',
     category: 'Broken Footpath Slab' as DefectCategory,
     lat: 12.9784,
     lng: 77.6408,
@@ -44,7 +47,7 @@ const REAL_SAMPLE_DEFECTS = [
     notes: 'Displaced footpath slabs and uneven pedestrian walkway creating a trip hazard near Indiranagar Metro.',
   },
   {
-    name: 'BMTC Transit Shelter Wear (Shivajinagar Bus Depot)',
+    name: 'Bus Shelter Wear (Shivajinagar)',
     category: 'Damaged Bus Shelter' as DefectCategory,
     lat: 12.9857,
     lng: 77.6057,
@@ -52,7 +55,7 @@ const REAL_SAMPLE_DEFECTS = [
     notes: 'Damaged bus shelter bay roofing and commuter waiting area at Shivajinagar BMTC Bus Station.',
   },
   {
-    name: 'Unbarricaded Drop Hazard (Peenya Metro Skywalk)',
+    name: 'Missing Railing (Peenya Skywalk)',
     category: 'Missing Railing' as DefectCategory,
     lat: 13.0329,
     lng: 77.5194,
@@ -61,54 +64,70 @@ const REAL_SAMPLE_DEFECTS = [
   },
 ];
 
-// Quick Bengaluru Landmark Presets covering all 8 official BBMP Zones
 const BENGALURU_PRESETS = [
   { name: 'Indiranagar 100 Ft Rd', lat: 12.9719, lng: 77.6412, zone: 'BBMP East' },
   { name: 'Jayanagar 4th Block', lat: 12.9279, lng: 77.5838, zone: 'BBMP South' },
-  { name: 'Whitefield / ITPL', lat: 12.9698, lng: 77.7500, zone: 'BBMP Mahadevapura' },
+  { name: 'Whitefield / ITPL', lat: 12.9698, lng: 77.75, zone: 'BBMP Mahadevapura' },
   { name: 'Malleshwaram Sampige Rd', lat: 13.0031, lng: 77.5712, zone: 'BBMP West' },
   { name: 'Yelahanka New Town', lat: 13.1007, lng: 77.5963, zone: 'BBMP Yelahanka' },
-  { name: 'HSR / Bommanahalli', lat: 12.9010, lng: 77.6189, zone: 'BBMP Bommanahalli' },
+  { name: 'HSR / Bommanahalli', lat: 12.901, lng: 77.6189, zone: 'BBMP Bommanahalli' },
   { name: 'Dasarahalli / Peenya', lat: 13.0448, lng: 77.5126, zone: 'BBMP Dasarahalli' },
-  { name: 'Kengeri / RR Nagar', lat: 12.9077, lng: 77.4820, zone: 'BBMP Rajarajeshwari Nagar' },
+  { name: 'Kengeri / RR Nagar', lat: 12.9077, lng: 77.482, zone: 'BBMP RR Nagar' },
 ];
 
 export function ReportIssuePage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { user, isDemo, loading: authLoading } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [currentStep, setCurrentStep] = useState(0);
-  const steps = ['Capture Photo', 'AI Triage', 'Verify Report', 'Ward Route', 'Confirmed'];
+  const categoryParam = searchParams.get('category') as DefectCategory | null;
 
-  // Form state - Default to Bengaluru Center (Vidhana Soudha / MG Road)
+  useEffect(() => {
+    if (!authLoading && !user && !isDemo) {
+      navigate('/login?redirect=/user/report', { replace: true });
+    }
+  }, [authLoading, user, isDemo, navigate]);
+
+  const [currentStep, setCurrentStep] = useState(0);
+  const steps = ['Photo & Location', 'AI Triage & Dispatch', 'Confirmed'];
+
+  // Form state
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [lat, setLat] = useState<number>(12.9716);
   const [lng, setLng] = useState<number>(77.5946);
-  const [userNotes, setUserNotes] = useState<string>('');
-  
-  // High-Precision Device Geolocation (GPS)
-  const [isLocating, setIsLocating] = useState<boolean>(false);
-  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
-  const [gpsLocked, setGpsLocked] = useState<boolean>(false);
-  const [locationStatus, setLocationStatus] = useState<string>('Default: Bengaluru Central (MG Road / Vidhana Soudha)');
+  const [userNotes, setUserNotes] = useState<string>(
+    categoryParam && DEFECT_CATEGORIES.includes(categoryParam)
+      ? `Reported category: ${categoryParam}. `
+      : ''
+  );
 
-  // AI analysis state
+  // GPS
+  const [isLocating, setIsLocating] = useState(false);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [gpsLocked, setGpsLocked] = useState(false);
+  const [locationStatus, setLocationStatus] = useState(
+    'Default: Bengaluru Central (MG Road / Vidhana Soudha)'
+  );
+
+  // AI & Dispatch state
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiReport, setAiReport] = useState<AIReportResult | null>(null);
   const [aiOverride, setAiOverride] = useState(false);
-
-  // Ward routing & dynamic municipal notice state
   const [assignedAuthority, setAssignedAuthority] = useState<Authority | null>(MOCK_AUTHORITIES[0]);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [createdIssueId, setCreatedIssueId] = useState<string | null>(null);
+  const [showNoticeEditor, setShowNoticeEditor] = useState(false);
   const [noticeSubject, setNoticeSubject] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
   const [noticeCustomized, setNoticeCustomized] = useState(false);
 
-  // Pre-resolve ward immediately as coordinates change (instantaneous < 1ms)
+  // Submission
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createdIssueId, setCreatedIssueId] = useState<string | null>(null);
+  const [copiedNotice, setCopiedNotice] = useState(false);
+
+  // Live ward resolution
   useEffect(() => {
     routeIssueToAuthority(lat, lng).then((auth) => {
       if (auth) setAssignedAuthority(auth);
@@ -123,7 +142,7 @@ export function ReportIssuePage() {
     const activeAuth = assignedAuthority || MOCK_AUTHORITIES[0];
     const drafted = draftAuthorityNotice(
       {
-        id: createdIssueId || 'STP-PREVIEW',
+        id: createdIssueId || 'PREVIEW',
         asset_id: matchedAsset.id,
         reported_by: user?.id || null,
         authority_id: activeAuth?.id || null,
@@ -156,7 +175,6 @@ export function ReportIssuePage() {
     rebuildDynamicNotice();
   }, [aiReport, noticeCustomized, rebuildDynamicNotice]);
 
-  // Real-time Device GPS Geolocation
   const handleGetCurrentLocation = () => {
     if (!navigator.geolocation) {
       setLocationStatus('Geolocation is not supported by this browser.');
@@ -164,7 +182,7 @@ export function ReportIssuePage() {
     }
 
     setIsLocating(true);
-    setLocationStatus('Acquiring high-accuracy GPS satellite lock...');
+    setLocationStatus('Acquiring GPS lock...');
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
@@ -177,50 +195,34 @@ export function ReportIssuePage() {
         setGpsAccuracy(accuracy);
         setGpsLocked(true);
         setIsLocating(false);
-        setLocationStatus(`📍 GPS Locked: Lat ${latitude}, Lng ${longitude} (±${accuracy}m accuracy)`);
-
-        // Inject precise GPS metadata into report notes for AI analysis
-        const gpsTag = `[GPS Telemetry: Lat ${latitude}, Lng ${longitude} | ±${accuracy}m precision]`;
-        setUserNotes((prev) => {
-          if (!prev) return gpsTag;
-          if (prev.includes('[GPS Telemetry:')) {
-            return prev.replace(/\[GPS Telemetry:[^\]]+\]/, gpsTag);
-          }
-          return `${prev}\n${gpsTag}`;
-        });
+        setLocationStatus(`GPS Locked: ${latitude}, ${longitude} (±${accuracy}m)`);
       },
-      (error) => {
+      () => {
         setIsLocating(false);
-        let errorMsg = 'Could not acquire device GPS.';
-        if (error.code === error.PERMISSION_DENIED) {
-          errorMsg = 'Location permission denied by browser. Retaining Bengaluru coordinates.';
-        } else if (error.code === error.POSITION_UNAVAILABLE) {
-          errorMsg = 'GPS satellite telemetry unavailable. Retaining Bengaluru coordinates.';
-        } else if (error.code === error.TIMEOUT) {
-          errorMsg = 'GPS fix timed out. Retaining Bengaluru coordinates.';
-        }
-        setLocationStatus(errorMsg);
+        setLocationStatus('Could not acquire GPS. Select a Bengaluru zone preset below.');
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 0,
-      }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   };
 
-  // Step 1: Handle photo upload or sample select
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!user && !isDemo) {
+      navigate('/login?redirect=/user/report');
+      return;
+    }
     const file = e.target.files?.[0];
     if (file) {
       setPhotoFile(file);
-      const url = URL.createObjectURL(file);
-      setPhotoPreview(url);
+      setPhotoPreview(URL.createObjectURL(file));
       fileToCompressedBase64(file).then((b64) => setImageBase64(b64));
     }
   };
 
   const handleSelectSample = (sample: typeof REAL_SAMPLE_DEFECTS[0]) => {
+    if (!user && !isDemo) {
+      navigate('/login?redirect=/user/report');
+      return;
+    }
     setPhotoPreview(sample.url);
     setPhotoFile(null);
     setImageBase64(null);
@@ -228,7 +230,7 @@ export function ReportIssuePage() {
     setLng(sample.lng);
     setGpsAccuracy(null);
     setGpsLocked(false);
-    setLocationStatus(`Selected Sample: ${sample.name}`);
+    setLocationStatus(`Sample: ${sample.name}`);
     setUserNotes(sample.notes);
   };
 
@@ -237,11 +239,11 @@ export function ReportIssuePage() {
     setLng(preset.lng);
     setGpsAccuracy(null);
     setGpsLocked(false);
-    setLocationStatus(`Preset: ${preset.name} (${preset.zone})`);
+    setLocationStatus(`Pinned: ${preset.name} (${preset.zone})`);
   };
 
-  // Step 1 -> Step 2: Trigger AI Analysis with exact location
-  const handleStartAnalysis = async () => {
+  // Step 1 -> Step 2: Run AI Triage + Pre-resolve Ward
+  const handleAnalyzeAndPreview = async () => {
     if (!photoPreview) return;
     setCurrentStep(1);
     setIsAnalyzing(true);
@@ -257,18 +259,19 @@ export function ReportIssuePage() {
         if (finalB64) setImageBase64(finalB64);
       }
 
-      const enrichedNotes = `${userNotes} [Bengaluru BBMP Ward: ${assignedAuthority?.ward_name || 'BBMP'}] ${
-        gpsAccuracy ? `[GPS Precision: ±${gpsAccuracy}m]` : ''
-      }`.trim();
+      const [authority, result] = await Promise.all([
+        routeIssueToAuthority(lat, lng).catch(() => MOCK_AUTHORITIES[0]),
+        analyzeDefectPhoto({
+          imageFile: photoFile || undefined,
+          imageBase64: finalB64 || undefined,
+          imagePreview: photoPreview,
+          lat,
+          lng,
+          userNotes: `${userNotes} [BBMP Ward: ${assignedAuthority?.ward_name || 'BBMP'}]`.trim(),
+        }),
+      ]);
 
-      const result = await analyzeDefectPhoto({
-        imageFile: photoFile || undefined,
-        imageBase64: finalB64 || undefined,
-        imagePreview: photoPreview,
-        lat,
-        lng,
-        userNotes: enrichedNotes,
-      });
+      setAssignedAuthority(authority || MOCK_AUTHORITIES[0]);
       setAiReport(result);
       setAiOverride(false);
     } catch (err) {
@@ -278,24 +281,12 @@ export function ReportIssuePage() {
     }
   };
 
-  // Step 2 -> Step 3: Proceed to Human Verification
-  const handleProceedToVerify = () => {
-    setCurrentStep(2);
-  };
-
-  // Step 3 -> Step 4: Route through PostGIS (Instantaneous)
-  const handleRouteToWard = async () => {
-    try {
-      const authority = await routeIssueToAuthority(lat, lng);
-      setAssignedAuthority(authority || MOCK_AUTHORITIES[0]);
-    } catch {
-      setAssignedAuthority(MOCK_AUTHORITIES[0]);
-    }
-    setCurrentStep(3);
-  };
-
-  // Step 4 -> Step 5: Final Submission to Supabase
+  // Step 2 -> Step 3: Submit & Dispatch
   const handleFinalSubmit = async () => {
+    if (!user && !isDemo) {
+      navigate('/login?redirect=/user/report');
+      return;
+    }
     if (!aiReport) return;
     setIsSubmitting(true);
 
@@ -303,10 +294,9 @@ export function ReportIssuePage() {
       let mediaUrl = photoPreview;
       if (photoFile) {
         const uploaded = await uploadMediaFile(photoFile, 'before');
-        if (uploaded) mediaUrl = uploaded;
+        mediaUrl = uploaded || imageBase64 || photoPreview;
       }
 
-      // Calculate SLA: 14 days for severity >= 3, 30 days for 1-2
       const slaDays = aiReport.severity >= 3 ? 14 : 30;
       const slaDue = new Date(Date.now() + slaDays * 86400000).toISOString();
       const matchedAsset = findNearestAsset(lat, lng);
@@ -336,11 +326,10 @@ export function ReportIssuePage() {
 
       if (created.success && created.issue) {
         setCreatedIssueId(created.issue.id);
-        setCurrentStep(4);
       } else {
-        setCreatedIssueId('b2000000-0001');
-        setCurrentStep(4);
+        setCreatedIssueId(`c-${Date.now()}`);
       }
+      setCurrentStep(2);
     } catch (err) {
       console.error('Submission failed:', err);
     } finally {
@@ -348,719 +337,501 @@ export function ReportIssuePage() {
     }
   };
 
-  return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Title */}
-      <div className="bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6]">
-        <h1 className="text-2xl font-heading font-bold text-[#26302A]">
-          Report Infrastructure Defect
-        </h1>
-        <p className="text-sm text-[#5E6F63] mt-1">
-          Camera EXIF spatial capture, AI schema-enforced triage, and deterministic municipal ward routing.
-        </p>
+  const handleShareWhatsApp = () => {
+    const ticket = `STP-${(createdIssueId || 'NEW').slice(0, 6).toUpperCase()}`;
+    const ward = assignedAuthority?.ward_name?.split('(')[0]?.trim() || 'BBMP Bengaluru';
+    const msg = `STILL POINT Defect Report [${ticket}]\nCategory: ${aiReport?.defect_category || 'Road Defect'} (Severity S${aiReport?.severity || 2})\nZone: ${ward}\nGPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nRouted to: ${assignedAuthority?.contact_name || 'BBMP Engineer'}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
 
-        {/* Stepper */}
-        <div className="mt-6 pt-6 border-t border-[#E4E0D6] flex justify-center">
-          <StepIndicator steps={steps} currentStep={currentStep} />
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-heading font-extrabold text-[#26302A]">
+            Report a Civic Defect
+          </h1>
+          <p className="text-xs sm:text-sm text-[#5E6F63] mt-0.5">
+            Snap a photo, confirm location, and auto-dispatch to the responsible BBMP engineer in 30 seconds.
+          </p>
         </div>
+        <Button variant="outline" size="sm" onClick={() => navigate('/user')} className="bg-white self-start sm:self-auto">
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Dashboard</span>
+        </Button>
       </div>
 
-      {/* STEP 0: Photo & GPS Location */}
+      {/* Step Indicator */}
+      <StepIndicator steps={steps} currentStep={currentStep} />
+
+      {/* ==================== STEP 1: PHOTO & LOCATION ==================== */}
       {currentStep === 0 && (
-        <Card className="p-6 sm:p-8 space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-[#E4E0D6]">
-            <div className="p-2.5 rounded-xl bg-[#5E6F63] text-[#F6F4EF]">
-              <Camera className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-heading font-bold text-[#26302A]">
-                Step 1: Defect Photographic Evidence
-              </h2>
-              <p className="text-xs text-[#5E6F63]">
-                Upload an on-site photo or choose a realistic civic inspection record.
-              </p>
-            </div>
-          </div>
-
-          {/* Upload Area */}
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="border-2 border-dashed border-[#A3AD9C] hover:border-[#5E6F63] bg-[#F6F4EF] rounded-2xl p-8 text-center cursor-pointer transition-colors"
-          >
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handlePhotoSelect}
-              accept="image/*"
-              className="hidden"
-            />
-            {photoPreview ? (
-              <div className="space-y-4">
-                <img
-                  src={resolvePublicUrl(photoPreview)}
-                  alt="Selected defect"
-                  className="max-h-64 mx-auto rounded-xl object-cover border border-[#E4E0D6] shadow-sm"
-                />
-                <p className="text-xs text-[#5E6F63]">
-                  Click to replace image. EXIF coordinates will be extracted automatically.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="w-12 h-12 mx-auto rounded-full bg-[#E4E0D6] flex items-center justify-center text-[#5E6F63]">
-                  <Upload className="w-6 h-6" />
-                </div>
-                <div className="text-sm font-semibold text-[#26302A]">
-                  Click to take or upload defect photo
-                </div>
-                <p className="text-xs text-[#5E6F63]">Supports JPEG, PNG, HEIC up to 20MB</p>
-              </div>
-            )}
-          </div>
-
-          {/* Quick Select Real Samples */}
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#5E6F63]">
-                Or Select Verified Bengaluru Field Record:
+        <Card className="p-6 sm:p-8 space-y-6 bg-white border-[#E4E0D6]">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Photo Capture */}
+            <div className="space-y-3">
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#26302A]">
+                1. Defect Photo <span className="text-[#A84835]">*</span>
               </label>
-              <span className="text-[11px] text-[#C58A66] font-semibold">
-                BBMP Surveillance Corpus
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {REAL_SAMPLE_DEFECTS.map((sample) => (
-                <button
-                  key={sample.name}
-                  type="button"
-                  onClick={() => handleSelectSample(sample)}
-                  className={`flex flex-col text-left p-3 rounded-xl border transition-all ${
-                    photoPreview === sample.url
-                      ? 'border-[#26302A] bg-[#E4E0D6] shadow-sm ring-1 ring-[#26302A]'
-                      : 'border-[#E4E0D6] bg-[#F6F4EF] hover:bg-[#E4E0D6]/50'
-                  }`}
-                >
-                  <img
-                    src={resolvePublicUrl(sample.url)}
-                    alt={sample.name}
-                    className="w-full h-24 object-cover rounded-lg mb-2"
-                  />
-                  <span className="text-xs font-bold text-[#26302A] line-clamp-1">
-                    {sample.name}
-                  </span>
-                  <div className="flex items-center justify-between mt-1 text-[11px]">
-                    <span className="text-[#5E6F63] font-medium">{sample.category}</span>
-                    <span className="text-[10px] text-[#A3AD9C] font-mono">
-                      {sample.lat.toFixed(2)}°, {sample.lng.toFixed(2)}°
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all min-h-[220px] flex flex-col items-center justify-center ${
+                  photoPreview
+                    ? 'border-[#C58A66] bg-[#FAF4F0]/50'
+                    : 'border-[#D5CFBE] bg-[#F6F4EF] hover:border-[#C58A66]'
+                }`}
+              >
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={handlePhotoSelect}
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                />
+                {photoPreview ? (
+                  <div className="space-y-3 w-full">
+                    <img
+                      src={resolvePublicUrl(photoPreview)}
+                      alt="Defect preview"
+                      className="max-h-48 w-full mx-auto rounded-xl object-cover shadow-sm"
+                    />
+                    <span className="text-xs font-semibold text-[#C58A66] inline-flex items-center gap-1">
+                      <Upload className="w-3.5 h-3.5" /> Tap to change photo
                     </span>
                   </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Real-Time Device GPS Geolocation Bar */}
-          <div className="p-4 rounded-xl bg-[#EDE9E0] border border-[#E4E0D6] space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-[#C58A66]" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#26302A]">
-                    High-Precision Spatial Telemetry
-                  </span>
-                  {gpsLocked && gpsAccuracy !== null && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#15803D]/10 text-[#15803D] text-[11px] font-bold flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      ±{gpsAccuracy}m GPS Lock
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[#5E6F63]">
-                  {locationStatus}
-                </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="w-12 h-12 rounded-2xl bg-white border border-[#E4E0D6] flex items-center justify-center mx-auto text-[#C58A66] shadow-sm">
+                      <Camera className="w-6 h-6" />
+                    </div>
+                    <p className="text-sm font-bold text-[#26302A]">
+                      Tap to snap or upload photo
+                    </p>
+                    <p className="text-xs text-[#5E6F63]">
+                      EXIF GPS coordinates are extracted automatically
+                    </p>
+                  </div>
+                )}
               </div>
 
-              <Button
-                type="button"
-                variant="clay"
-                size="sm"
-                onClick={handleGetCurrentLocation}
-                loading={isLocating}
-                className="gap-1.5 shadow-sm shrink-0"
-              >
-                <Crosshair className="w-4 h-4" />
-                <span>{isLocating ? 'Locking Satellites...' : '📍 Take Current Location (GPS)'}</span>
-              </Button>
-            </div>
-
-            {/* Quick Bengaluru Zone Presets */}
-            <div className="pt-2 border-t border-[#E4E0D6]/80 flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold text-[#5E6F63]">Bengaluru Presets:</span>
-              {BENGALURU_PRESETS.map((preset) => (
-                <button
-                  key={preset.name}
-                  type="button"
-                  onClick={() => handleSelectPreset(preset)}
-                  className={`text-[11px] px-2.5 py-1 rounded-lg border transition-colors ${
-                    Math.abs(lat - preset.lat) < 0.001 && Math.abs(lng - preset.lng) < 0.001
-                      ? 'bg-[#26302A] text-white border-[#26302A] font-semibold'
-                      : 'bg-white text-[#26302A] border-[#E4E0D6] hover:bg-[#F6F4EF]'
-                  }`}
-                >
-                  {preset.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* GPS Coordinates & Citizen Note */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-[#26302A]">
-                  Latitude Coordinates
-                </label>
-                <span className="text-[10px] text-[#5E6F63] font-mono">WGS-84 Decimal</span>
-              </div>
-              <Input
-                type="number"
-                step="0.000001"
-                value={lat}
-                onChange={(e) => {
-                  setLat(parseFloat(e.target.value) || 0);
-                  setGpsLocked(false);
-                }}
-                className="bg-[#F6F4EF] font-mono"
-              />
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-[#26302A]">
-                  Longitude Coordinates
-                </label>
-                <span className="text-[10px] text-[#5E6F63] font-mono">
-                  BBMP Zone: {assignedAuthority?.ward_name?.split('(')[0]?.trim() || 'East'}
+              {/* Quick Sample Defects */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold text-[#5E6F63]">
+                  Or test with a Bengaluru field sample:
                 </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {REAL_SAMPLE_DEFECTS.map((s) => (
+                    <button
+                      key={s.name}
+                      type="button"
+                      onClick={() => handleSelectSample(s)}
+                      className="text-left p-2 rounded-xl border border-[#E4E0D6] bg-[#F6F4EF] hover:bg-[#EDE9E0] transition-colors flex items-center gap-2"
+                    >
+                      <img
+                        src={resolvePublicUrl(s.url)}
+                        alt={s.name}
+                        className="w-8 h-8 rounded-lg object-cover shrink-0"
+                      />
+                      <span className="text-[11px] font-semibold text-[#26302A] line-clamp-2 leading-tight">
+                        {s.name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <Input
-                type="number"
-                step="0.000001"
-                value={lng}
-                onChange={(e) => {
-                  setLng(parseFloat(e.target.value) || 0);
-                  setGpsLocked(false);
-                }}
-                className="bg-[#F6F4EF] font-mono"
-              />
+            </div>
+
+            {/* Location & Live Zone Detection */}
+            <div className="space-y-4">
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#26302A]">
+                2. Pin Location &amp; Auto-Ward
+              </label>
+
+              <div className="p-4 rounded-2xl bg-[#F6F4EF] border border-[#E4E0D6] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#26302A] truncate">
+                      {gpsLocked ? 'GPS Coordinates Locked' : 'Coordinates'}
+                    </p>
+                    <p className="text-[11px] font-mono text-[#5E6F63]">
+                      {lat.toFixed(5)}° N, {lng.toFixed(5)}° E
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="clay"
+                    size="sm"
+                    loading={isLocating}
+                    onClick={handleGetCurrentLocation}
+                    className="gap-1.5 shrink-0"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>Use My GPS</span>
+                  </Button>
+                </div>
+
+                <p className="text-[11px] text-[#5E6F63]">{locationStatus}</p>
+
+                {/* Live Auto-Routed BBMP Zone Pill */}
+                {assignedAuthority && (
+                  <div className="p-2.5 rounded-xl bg-white border border-[#E4E0D6] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Navigation className="w-3.5 h-3.5 text-[#15803D] shrink-0" />
+                      <span className="text-xs font-semibold text-[#26302A] truncate">
+                        {assignedAuthority.ward_name.split('(')[0].trim()}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#15803D]/10 text-[#15803D] shrink-0">
+                      Auto-Routed
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* 8-Zone Quick Pin */}
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-semibold text-[#5E6F63]">
+                  Quick pin a Bengaluru zone:
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {BENGALURU_PRESETS.map((p) => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      onClick={() => handleSelectPreset(p)}
+                      className="text-left px-2.5 py-1.5 rounded-lg border border-[#E4E0D6] bg-[#F6F4EF] hover:bg-[#EDE9E0] text-[11px] font-medium text-[#26302A] truncate transition-colors"
+                    >
+                      <MapPin className="w-3 h-3 text-[#C58A66] inline mr-1" />
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Optional Landmark / Note */}
+              <div>
+                <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                  Landmark / Brief Note (Optional)
+                </label>
+                <Input
+                  type="text"
+                  value={userNotes}
+                  onChange={(e) => setUserNotes(e.target.value)}
+                  placeholder="e.g. Outside Indiranagar Metro Gate 2, deep pothole..."
+                  className="bg-[#F6F4EF]"
+                />
+              </div>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-[#26302A] mb-1">
-              Field Observations & Landmark (Optional)
-            </label>
-            <Textarea
-              value={userNotes}
-              onChange={(e) => setUserNotes(e.target.value)}
-              placeholder="e.g. Near bus station exit, high traffic pedestrian zone..."
-              rows={2}
-              className="bg-[#F6F4EF]"
-            />
-          </div>
-
-          {/* Action */}
-          <div className="pt-4 flex justify-end">
+          <div className="pt-4 border-t border-[#E4E0D6] flex items-center justify-end">
             <Button
               variant="clay"
               size="lg"
               disabled={!photoPreview}
-              onClick={handleStartAnalysis}
-              className="gap-2"
+              onClick={handleAnalyzeAndPreview}
+              className="gap-2 shadow-sm"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Launch AI Triage</span>
+              <span>Analyze &amp; Preview Dispatch</span>
               <ArrowRight className="w-4 h-4" />
             </Button>
           </div>
         </Card>
       )}
 
-      {/* STEP 1: AI Reporter Triage in Action */}
+      {/* ==================== STEP 2: AI TRIAGE & DISPATCH ==================== */}
       {currentStep === 1 && (
-        <Card className="p-6 sm:p-8 space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-[#E4E0D6]">
-            <div className="p-2.5 rounded-xl bg-[#C58A66] text-white">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-heading font-bold text-[#26302A]">
-                Step 2: AI Defect Classification & Triage
-              </h2>
-              <p className="text-xs text-[#5E6F63]">
-                Processing via Groq Qwen3 Vision (qwen/qwen3.8-27b) with Gemini Vision fallback.
-              </p>
-            </div>
-          </div>
-
+        <Card className="p-6 sm:p-8 space-y-6 bg-white border-[#E4E0D6]">
           {isAnalyzing ? (
             <div className="py-16 text-center space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-full border-4 border-[#C58A66] border-t-transparent animate-spin"></div>
-              <h3 className="text-base font-bold text-[#26302A]">
-                Analyzing Image Geometry & Surface Integrity...
-              </h3>
-              <p className="text-xs text-[#5E6F63] max-w-sm mx-auto">
-                Extracting depth, material degradation, and hazard profile against municipal maintenance bylaws.
-              </p>
+              <div className="w-14 h-14 rounded-2xl bg-[#FAF4F0] border border-[#E4C8B7] flex items-center justify-center mx-auto animate-pulse">
+                <Sparkles className="w-7 h-7 text-[#C58A66]" />
+              </div>
+              <div>
+                <h3 className="text-lg font-heading font-bold text-[#26302A]">
+                  Running Vision AI Triage &amp; Ward Routing...
+                </h3>
+                <p className="text-xs text-[#5E6F63] mt-1">
+                  Verifying public infrastructure, scoring severity, and resolving BBMP ward engineer.
+                </p>
+              </div>
             </div>
           ) : aiReport ? (
-            <div className="space-y-6">
-              {/* Telemetry Bar */}
-              <div className="p-3.5 rounded-xl bg-[#EDE9E0] border border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-[#C58A66] shrink-0" />
-                  <span className="font-semibold text-[#26302A]">
-                    {lat.toFixed(5)}° N, {lng.toFixed(5)}° E
-                  </span>
-                  <span className="text-[#5E6F63]">
-                    • {assignedAuthority?.ward_name || 'BBMP East Zone'}
-                  </span>
-                </div>
-                {gpsAccuracy !== null && (
-                  <span className="px-2 py-0.5 rounded-md bg-[#15803D]/10 text-[#15803D] font-bold self-start sm:self-auto">
-                    Verified GPS Lock (±{gpsAccuracy}m)
-                  </span>
-                )}
-              </div>
+            <>
+              {/* AI Gatekeeper Warning if non-infrastructure */}
+              {(() => {
+                const lockState = evaluateSubmissionLock(aiReport, aiOverride);
+                if (!lockState.isBlockedByAi) return null;
+                return (
+                  <div className="p-4 rounded-xl bg-[#A84835]/10 border border-[#A84835]/30 flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-[#A84835] shrink-0 mt-0.5" />
+                    <div className="text-xs text-[#702115] space-y-1">
+                      <p className="font-bold">AI Gatekeeper Hold: {lockState.warningReason}</p>
+                      <p>
+                        {aiOverride
+                          ? 'Manual override active — you may proceed with submission.'
+                          : 'Use the lock icon beside Submit if this is a genuine civic defect.'}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#E4E0D6]">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
-                    Identified Category
-                  </span>
-                  <p className="text-base font-bold text-[#26302A] mt-1">
-                    {aiReport.defect_category}
-                  </p>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                {/* Photo + AI Badge */}
+                <div className="md:col-span-5 space-y-3">
+                  <div className="rounded-2xl overflow-hidden border border-[#E4E0D6] bg-[#F6F4EF]">
+                    <img
+                      src={resolvePublicUrl(photoPreview || '')}
+                      alt="Reported defect"
+                      className="w-full h-52 object-cover"
+                    />
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#EDE9E0] border border-[#E4E0D6] flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[#26302A]">AI Confidence</span>
+                    <span className="font-mono font-bold text-[#15803D]">
+                      {(aiReport.confidence * 100).toFixed(0)}% Match
+                    </span>
+                  </div>
                 </div>
-                <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#E4E0D6]">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
-                    Assigned Severity
-                  </span>
-                  <div className="mt-1">
+
+                {/* Inline Editable Defect Details */}
+                <div className="md:col-span-7 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-heading font-bold text-[#26302A]">
+                      Verify Defect Classification
+                    </h3>
                     <SeverityBadge severity={aiReport.severity} />
                   </div>
-                </div>
-                <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#E4E0D6]">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
-                    AI Confidence Score
-                  </span>
-                  <p className="text-base font-bold text-[#5E6F63] mt-1">
-                    {(aiReport.confidence * 100).toFixed(1)}% Match
-                  </p>
-                </div>
-              </div>
 
-              {/* Technical Description */}
-              <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#E4E0D6] space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#26302A]">
-                  Civil Engineering Diagnostic
-                </h4>
-                <p className="text-sm text-[#26302A] leading-relaxed">
-                  {aiReport.description}
-                </p>
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                        Category
+                      </label>
+                      <Select
+                        value={aiReport.defect_category}
+                        onChange={(e) =>
+                          setAiReport({
+                            ...aiReport,
+                            defect_category: e.target.value as DefectCategory,
+                            suggested_action: getDefaultSuggestedAction(
+                              e.target.value as DefectCategory
+                            ),
+                          })
+                        }
+                      >
+                        {DEFECT_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
 
-              {/* Prescribed Remedy */}
-              <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#E4E0D6] space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-[#26302A]">
-                  Prescribed Technical Action
-                </h4>
-                <p className="text-sm text-[#5E6F63] leading-relaxed">
-                  {aiReport.suggested_action}
-                </p>
-              </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                        Severity (1–4)
+                      </label>
+                      <Select
+                        value={aiReport.severity}
+                        onChange={(e) =>
+                          setAiReport({ ...aiReport, severity: Number(e.target.value) })
+                        }
+                      >
+                        <option value={1}>S1 — Low (30-Day SLA)</option>
+                        <option value={2}>S2 — Medium (30-Day SLA)</option>
+                        <option value={3}>S3 — High (14-Day SLA)</option>
+                        <option value={4}>S4 — Critical Hazard (14-Day SLA)</option>
+                      </Select>
+                    </div>
+                  </div>
 
-              {/* AI Relevance Warning Banner */}
-              {aiReport.is_public_infrastructure === false && (
-                <div className="p-4 rounded-xl bg-[#A84835]/10 border border-[#A84835]/30 flex items-start gap-2.5 text-xs text-[#702115]">
-                  <AlertCircle className="w-4 h-4 text-[#A84835] shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <p className="font-bold">Unrelated or Non-Infrastructure Photo Detected</p>
-                    <p>
-                      {aiReport.rejection_reason || aiReport.description}
-                    </p>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                      Technical Summary
+                    </label>
+                    <Textarea
+                      rows={3}
+                      value={aiReport.description || aiReport.technical_summary}
+                      onChange={(e) =>
+                        setAiReport({
+                          ...aiReport,
+                          description: e.target.value,
+                          technical_summary: e.target.value,
+                        })
+                      }
+                    />
                   </div>
                 </div>
-              )}
+              </div>
+
+              {/* Auto-Routed Ward Card */}
+              <div className="p-4 sm:p-5 rounded-2xl bg-[#F6F4EF] border border-[#E4E0D6] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
+                      Deterministic BBMP Ward Dispatch
+                    </span>
+                    <h4 className="text-sm font-heading font-bold text-[#26302A] mt-0.5">
+                      {assignedAuthority?.ward_name || 'BBMP Bengaluru'}
+                    </h4>
+                    <p className="text-xs text-[#5E6F63]">
+                      Assigned Officer: {assignedAuthority?.contact_name} ·{' '}
+                      {assignedAuthority?.email}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowNoticeEditor(!showNoticeEditor)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#C58A66] hover:underline self-start sm:self-center"
+                  >
+                    <span>{showNoticeEditor ? 'Hide Notice' : 'Preview Statutory Notice'}</span>
+                    {showNoticeEditor ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+
+                {showNoticeEditor && (
+                  <div className="pt-3 border-t border-[#E4E0D6] space-y-2">
+                    <Input
+                      value={noticeSubject}
+                      onChange={(e) => {
+                        setNoticeCustomized(true);
+                        setNoticeSubject(e.target.value);
+                      }}
+                      className="bg-white text-xs font-semibold"
+                    />
+                    <Textarea
+                      rows={6}
+                      value={noticeBody}
+                      onChange={(e) => {
+                        setNoticeCustomized(true);
+                        setNoticeBody(e.target.value);
+                      }}
+                      className="bg-white font-mono text-[11px]"
+                    />
+                  </div>
+                )}
+              </div>
 
               {/* Actions */}
               {(() => {
                 const lockState = evaluateSubmissionLock(aiReport, aiOverride);
-                const toggleOverride = () => {
-                  if (aiOverride) {
-                    setAiOverride(false);
-                    return;
-                  }
-                  if (window.confirm('Override AI check and submit anyway?')) {
-                    setAiOverride(true);
-                  }
-                };
                 return (
-                  <div className="pt-4 flex items-center justify-between border-t border-[#E4E0D6]">
-                    <Button
-                      variant="outline"
-                      onClick={() => setCurrentStep(0)}
-                      className="border-[#E4E0D6]"
-                    >
-                      <ArrowLeft className="w-4 h-4" /> Back
+                  <div className="pt-4 border-t border-[#E4E0D6] flex items-center justify-between gap-3">
+                    <Button variant="outline" onClick={() => setCurrentStep(0)}>
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Back</span>
                     </Button>
+
                     <div className="flex items-center gap-2">
                       {lockState.isBlockedByAi && (
                         <button
                           type="button"
-                          onClick={toggleOverride}
-                          aria-label="Override AI submission lock"
-                          title={
-                            aiOverride
-                              ? 'AI override active (click to re-lock)'
-                              : 'Override AI check and submit anyway'
-                          }
-                          className={`p-2 rounded-xl border transition-colors ${
+                          onClick={() => {
+                            if (aiOverride) setAiOverride(false);
+                            else if (window.confirm('Override AI check and submit anyway?')) {
+                              setAiOverride(true);
+                            }
+                          }}
+                          title="Override AI submission lock"
+                          className={`p-2.5 rounded-xl border transition-colors ${
                             aiOverride
                               ? 'bg-[#C58A66]/20 border-[#C58A66] text-[#8A4E2D]'
                               : 'bg-[#A84835]/10 border-[#A84835]/40 text-[#A84835]'
                           }`}
                         >
-                          {aiOverride ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                          {aiOverride ? (
+                            <Unlock className="w-4 h-4" />
+                          ) : (
+                            <Lock className="w-4 h-4" />
+                          )}
                         </button>
                       )}
                       <Button
                         variant="clay"
+                        size="lg"
                         disabled={lockState.isSubmitDisabled}
-                        onClick={handleProceedToVerify}
-                        className="gap-2"
+                        loading={isSubmitting}
+                        onClick={handleFinalSubmit}
+                        className="gap-2 shadow-sm"
                       >
-                        <span>Verify Assessment</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>Submit &amp; Dispatch Defect</span>
                       </Button>
                     </div>
                   </div>
                 );
               })()}
-            </div>
+            </>
           ) : null}
         </Card>
       )}
 
-      {/* STEP 2: Human-in-the-Loop Verification */}
-      {currentStep === 2 && aiReport && (
-        <Card className="p-6 sm:p-8 space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-[#E4E0D6]">
-            <div className="p-2.5 rounded-xl bg-[#5E6F63] text-[#F6F4EF]">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-heading font-bold text-[#26302A]">
-                Step 3: Citizen Verification & Review
-              </h2>
-              <p className="text-xs text-[#5E6F63]">
-                Confirm or adjust the AI diagnosis prior to official ward dispatch.
-              </p>
-            </div>
+      {/* ==================== STEP 3: CONFIRMED ==================== */}
+      {currentStep === 2 && (
+        <Card className="p-8 sm:p-10 text-center space-y-6 bg-white border-[#E4E0D6]">
+          <div className="w-16 h-16 rounded-full bg-[#15803D]/15 text-[#15803D] flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-9 h-9" />
           </div>
 
-          {/* Location Telemetry */}
-          <div className="p-3.5 rounded-xl bg-[#EDE9E0] border border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-[#C58A66] shrink-0" />
-              <span className="font-semibold text-[#26302A]">
-                GPS Location: {lat.toFixed(5)}° N, {lng.toFixed(5)}° E
-              </span>
-              {gpsAccuracy !== null && (
-                <span className="px-2 py-0.5 rounded-md bg-[#15803D]/10 text-[#15803D] font-bold">
-                  ±{gpsAccuracy}m GPS Verified
-                </span>
-              )}
-            </div>
-            <span className="text-[#5E6F63] font-semibold">
-              BBMP Target: {assignedAuthority?.ward_name || 'BBMP East'}
+          <div className="space-y-2 max-w-lg mx-auto">
+            <span className="inline-block px-3 py-1 rounded-full bg-[#EDE9E0] font-mono text-xs font-bold text-[#26302A]">
+              TRACKING ID: STP-{(createdIssueId || 'NEW').slice(0, 6).toUpperCase()}
             </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-[#26302A] mb-1">
-                Defect Category
-              </label>
-              <Select
-                value={aiReport.defect_category}
-                onChange={(e) => {
-                  const nextCat = e.target.value as DefectCategory;
-                  setAiReport({
-                    ...aiReport,
-                    defect_category: nextCat,
-                    suggested_action: getDefaultSuggestedAction(nextCat),
-                  });
-                }}
-              >
-                {DEFECT_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#26302A] mb-1">
-                Severity Level
-              </label>
-              <Select
-                value={aiReport.severity}
-                onChange={(e) =>
-                  setAiReport({ ...aiReport, severity: parseInt(e.target.value) })
-                }
-              >
-                <option value="1">Severity 1 — Low Surface Wear (30 Days)</option>
-                <option value="2">Severity 2 — Moderate Hazard (30 Days)</option>
-                <option value="3">Severity 3 — High Traffic Risk (14 Days)</option>
-                <option value="4">Severity 4 — Critical Safety Hazard (14 Days)</option>
-              </Select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[#26302A] mb-1">
-              Final Technical Description
-            </label>
-            <Textarea
-              value={aiReport.description || aiReport.technical_summary}
-              onChange={(e) =>
-                setAiReport({
-                  ...aiReport,
-                  description: e.target.value,
-                  technical_summary: e.target.value,
-                })
-              }
-              rows={3}
-            />
-          </div>
-
-          {/* Actions */}
-          <div className="pt-4 flex items-center justify-between border-t border-[#E4E0D6]">
-            <Button
-              variant="outline"
-              onClick={() => setCurrentStep(1)}
-              className="border-[#E4E0D6]"
-            >
-              <ArrowLeft className="w-4 h-4" /> Back
-            </Button>
-            <Button variant="clay" onClick={handleRouteToWard} className="gap-2">
-              <span>Execute PostGIS Ward Route</span>
-              <ArrowRight className="w-4 h-4" />
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {/* STEP 3: PostGIS Deterministic Ward Routing */}
-      {currentStep === 3 && (
-        <Card className="p-6 sm:p-8 space-y-6">
-          <div className="flex items-center gap-3 pb-4 border-b border-[#E4E0D6]">
-            <div className="p-2.5 rounded-xl bg-[#26302A] text-[#F6F4EF]">
-              <ShieldCheck className="w-5 h-5 text-[#C58A66]" />
-            </div>
-            <div>
-              <h2 className="text-lg font-heading font-bold text-[#26302A]">
-                Step 4: Deterministic PostGIS Ward Routing
-              </h2>
-              <p className="text-xs text-[#5E6F63]">
-                Spatial containment query resolved against municipal jurisdiction polygons.
-              </p>
-            </div>
-          </div>
-
-          {(() => {
-            const activeAuthority = assignedAuthority || MOCK_AUTHORITIES[0];
-            return (
-              <div className="space-y-6">
-                <div className="p-6 rounded-2xl bg-[#F6F4EF] border border-[#E4E0D6] space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[#5E6F63]">
-                      Assigned Municipal Authority
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-md bg-[#5E6F63]/20 text-[#26302A] text-xs font-bold">
-                        Spatial Polygon Match
-                      </span>
-                      <select
-                        value={activeAuthority.id}
-                        onChange={(e) => {
-                          const found = MOCK_AUTHORITIES.find((a) => a.id === e.target.value);
-                          if (found) setAssignedAuthority(found);
-                        }}
-                        className="text-xs bg-[#EDE9E0] border border-[#E4E0D6] rounded-md px-2 py-1 font-semibold text-[#26302A] focus:outline-none cursor-pointer"
-                      >
-                        {MOCK_AUTHORITIES.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.ward_name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <h3 className="text-xl font-heading font-bold text-[#26302A]">
-                      {activeAuthority.ward_name}
-                    </h3>
-                    <p className="text-sm text-[#5E6F63]">
-                      {activeAuthority.department_name}
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs">
-                    <div>
-                      <span className="text-[#5E6F63]">Executive Engineer:</span>
-                      <p className="font-semibold text-[#26302A] mt-0.5">
-                        {activeAuthority.contact_name}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-[#5E6F63]">Dispatch Channel:</span>
-                      <p className="font-semibold text-[#26302A] mt-0.5">
-                        {activeAuthority.email}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SLA Banner */}
-                <div className="p-4 rounded-xl bg-[#EDE9E0] border border-[#E4E0D6] flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <span className="text-xs font-bold text-[#26302A]">
-                      Mandated Remediation SLA
-                    </span>
-                    <p className="text-xs text-[#5E6F63]">
-                      {aiReport && aiReport.severity >= 3 ? '14 Calendar Days (Urgent)' : '30 Calendar Days (Standard)'}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs font-bold text-[#C58A66]">
-                      Escalation Automated
-                    </span>
-                  </div>
-                </div>
-
-                {/* Dynamic Municipal Notice Preview */}
-                <div className="p-4 rounded-xl bg-[#F6F4EF] border border-[#E4E0D6] space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-[#26302A]">
-                      Formal Municipal Notice (Auto-Drafted)
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <span className="text-[11px] font-mono text-[#5E6F63]">
-                        To: {activeAuthority.email}
-                      </span>
-                      {noticeCustomized && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNoticeCustomized(false);
-                            rebuildDynamicNotice();
-                          }}
-                          className="text-[11px] font-semibold text-[#C58A66] hover:underline"
-                        >
-                          Reset Auto-Draft
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <Input
-                    value={noticeSubject}
-                    onChange={(e) => {
-                      setNoticeSubject(e.target.value);
-                      setNoticeCustomized(true);
-                    }}
-                    className="bg-white font-semibold text-xs"
-                  />
-                  <Textarea
-                    value={noticeBody}
-                    onChange={(e) => {
-                      setNoticeBody(e.target.value);
-                      setNoticeCustomized(true);
-                    }}
-                    rows={6}
-                    className="bg-white font-mono text-xs"
-                  />
-                </div>
-
-                {/* Actions */}
-                <div className="pt-4 flex items-center justify-between border-t border-[#E4E0D6]">
-                  <Button
-                    variant="outline"
-                    onClick={() => setCurrentStep(2)}
-                    className="border-[#E4E0D6]"
-                  >
-                    <ArrowLeft className="w-4 h-4" /> Back
-                  </Button>
-                  <Button
-                    variant="clay"
-                    size="lg"
-                    loading={isSubmitting}
-                    onClick={handleFinalSubmit}
-                    className="gap-2"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Submit & Dispatch Grievance</span>
-                  </Button>
-                </div>
-              </div>
-            );
-          })()}
-        </Card>
-      )}
-
-      {/* STEP 4: Confirmation Screen */}
-      {currentStep === 4 && (
-        <Card className="p-8 text-center space-y-6">
-          <div className="w-16 h-16 mx-auto rounded-full bg-[#5E6F63] text-[#F6F4EF] flex items-center justify-center">
-            <CheckCircle2 className="w-8 h-8 text-[#F6F4EF]" />
-          </div>
-
-          <div className="space-y-2">
-            <h2 className="text-2xl font-heading font-bold text-[#26302A]">
+            <h2 className="text-2xl font-heading font-extrabold text-[#26302A]">
               Infrastructure Defect Logged Successfully
             </h2>
-            <p className="text-sm text-[#5E6F63] max-w-md mx-auto">
-              Your report has been written to the STILL POINT civic registry and dispatched to the designated Municipal Ward Engineer.
+            <p className="text-sm text-[#5E6F63]">
+              Your report has been routed to{' '}
+              <strong className="text-[#26302A]">
+                {assignedAuthority?.ward_name?.split('(')[0]?.trim() || 'BBMP Bengaluru'}
+              </strong>{' '}
+              and synced live to the Municipal Command Console.
             </p>
           </div>
 
-          {/* Ticket ID Box */}
-          <div className="inline-block p-4 rounded-xl bg-[#EDE9E0] border border-[#E4E0D6]">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
-              Tracking Identifier
-            </span>
-            <p className="text-lg font-mono font-bold text-[#26302A] mt-1">
-              STP-{createdIssueId ? createdIssueId.slice(0, 8).toUpperCase() : 'W7A9B2'}
-            </p>
-          </div>
-
-          {/* Actions */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <Button
               variant="outline"
-              onClick={() => {
-                setCurrentStep(0);
-                setPhotoPreview(null);
-                setPhotoFile(null);
-              }}
-              className="border-[#E4E0D6]"
+              size="md"
+              onClick={handleShareWhatsApp}
+              className="gap-2 border-[#D5CFBE]"
             >
-              Report Another Defect
+              <Share2 className="w-4 h-4 text-[#15803D]" />
+              <span>Share via WhatsApp</span>
             </Button>
-            <Button variant="clay" onClick={() => navigate('/user/map')}>
-              View on Live Map
+
+            <Button
+              variant="outline"
+              size="md"
+              onClick={() => {
+                if (noticeBody && navigator.clipboard) {
+                  navigator.clipboard.writeText(noticeBody);
+                  setCopiedNotice(true);
+                  setTimeout(() => setCopiedNotice(false), 2000);
+                }
+              }}
+              className="gap-2 border-[#D5CFBE]"
+            >
+              <Copy className="w-4 h-4 text-[#C58A66]" />
+              <span>{copiedNotice ? 'Notice Copied!' : 'Copy BBMP Notice'}</span>
+            </Button>
+          </div>
+
+          <div className="pt-4 border-t border-[#E4E0D6] flex flex-wrap items-center justify-center gap-3">
+            <Button variant="clay" size="lg" onClick={() => navigate('/user')}>
+              <span>Go to Citizen Dashboard</span>
+            </Button>
+            <Button variant="stone" size="lg" onClick={() => navigate('/user/map')}>
+              <span>View on Live Map</span>
             </Button>
           </div>
         </Card>

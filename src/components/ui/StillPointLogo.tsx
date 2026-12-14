@@ -50,7 +50,7 @@ export function StillPointLogo({
   const imageSrc = isMarkOnly
     ? inverted
       ? '/still-point-mark-light.png'
-      : '/still-point-mark.png'
+      : '/still-point-mark-transparent.png'
     : inverted
     ? '/still-point-full-light.png'
     : '/still-point-full.png';
@@ -74,6 +74,55 @@ export function StillPointLogo({
           {subtitle}
         </span>
       )}
+    </div>
+  );
+}
+
+export interface StillPointBrandProps {
+  inverted?: boolean;
+  subtitle?: string;
+  markSize?: number;
+  wordmarkClassName?: string;
+  className?: string;
+}
+
+export function StillPointBrand({
+  inverted = false,
+  subtitle,
+  markSize = 28,
+  wordmarkClassName = 'text-lg',
+  className = '',
+}: StillPointBrandProps) {
+  return (
+    <div className={`inline-flex items-center gap-3 ${className}`}>
+      <div
+        className={`rounded-xl border flex items-center justify-center shrink-0 shadow-sm ${
+          inverted
+            ? 'bg-[#34423A] border-[#4D5E52]'
+            : 'bg-white border-[#E4E0D6]'
+        }`}
+        style={{ width: `${markSize + 14}px`, height: `${markSize + 14}px` }}
+      >
+        <StillPointLogo variant="mark" inverted={inverted} size={markSize} />
+      </div>
+      <div className="min-w-0 flex flex-col">
+        <span
+          className={`font-brand tracking-wide leading-none block truncate ${
+            inverted ? 'text-[#F6F4EF]' : 'text-[#26302A]'
+          } ${wordmarkClassName}`}
+        >
+          STILL POINT
+        </span>
+        {subtitle && (
+          <span
+            className={`text-[10px] font-semibold uppercase tracking-[0.16em] block truncate mt-0.5 ${
+              inverted ? 'text-[#A3AD9C]' : 'text-[#5E6F63]'
+            }`}
+          >
+            {subtitle}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

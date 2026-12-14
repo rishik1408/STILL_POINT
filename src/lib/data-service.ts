@@ -530,8 +530,31 @@ export async function fetchAuthorities(): Promise<Authority[]> {
   }
 }
 
+function updateLocalIssueRecord(
+  issueId: string,
+  updater: (issue: Issue) => Issue
+): Issue | null {
+  const customIssues = getStoredCustomIssues();
+  const existingCustom = customIssues.find((i) => i.id === issueId);
+  if (existingCustom) {
+    const updated = updater(existingCustom);
+    saveStoredCustomIssue(updated);
+    return updated;
+  }
+
+  const mockMatch = MOCK_ISSUES.find((i) => i.id === issueId);
+  if (mockMatch) {
+    const updated = updater(mockMatch);
+    saveStoredCustomIssue(updated);
+    return updated;
+  }
+
+  return null;
+}
+
 /**
  * 5. updateIssueStatus: updates issues table and inserts into status_updates audit trail.
+ * Also syncs local cache so Demo/Offline flows persist across Official & Citizen views.
  */
 export async function updateIssueStatus(
   id: string,
@@ -541,6 +564,29 @@ export async function updateIssueStatus(
   confidence?: number | null,
   updatedBy?: string | null
 ): Promise<{ success: boolean; issue?: Issue; error?: string }> {
+  const nowIso = new Date().toISOString();
+  const applyLocalStatusUpdate = (base?: Issue) =>
+    updateLocalIssueRecord(id, (issue) => {
+      const target = base || issue;
+      const newUpdate: StatusUpdate = {
+        id: `su-${Date.now()}`,
+        issue_id: id,
+        prev_status: target.status,
+        new_status: newStatus,
+        audit_verdict: verdict || null,
+        audit_confidence: typeof confidence === 'number' ? confidence : null,
+        notes: notes || null,
+        updated_by: updatedBy || null,
+        created_at: nowIso,
+      };
+      return {
+        ...target,
+        status: newStatus,
+        updated_at: nowIso,
+        status_updates: [newUpdate, ...(target.status_updates || [])],
+      };
+    });
+
   try {
     const supabase = createClient();
 
@@ -562,12 +608,16 @@ export async function updateIssueStatus(
       .from('issues')
       .update({
         status: newStatus,
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .eq('id', id);
 
     if (updateErr) {
-      console.error('[data-service] updateIssueStatus update error:', updateErr.message);
+      console.warn('[data-service] Remote updateIssueStatus failed, persisting locally:', updateErr.message);
+      const localUpdated = applyLocalStatusUpdate();
+      if (localUpdated) {
+        return { success: true, issue: localUpdated };
+      }
       return { success: false, error: updateErr.message };
     }
 
@@ -586,10 +636,15 @@ export async function updateIssueStatus(
       console.warn('[data-service] status_updates insert warning:', logErr.message);
     }
 
-    // 4. Return updated issue
+    // 4. Sync local cache if this issue is also cached locally
     const updated = await fetchIssueById(id);
+    applyLocalStatusUpdate(updated || undefined);
     return { success: true, issue: updated || undefined };
   } catch (err) {
+    const localUpdated = applyLocalStatusUpdate();
+    if (localUpdated) {
+      return { success: true, issue: localUpdated };
+    }
     const message = err instanceof Error ? err.message : 'Unknown error updating status';
     console.error('[data-service] updateIssueStatus exception:', message);
     return { success: false, error: message };
@@ -720,20 +775,39 @@ export async function addIssueMedia(
   fileUrl: string,
   stage: MediaStage
 ): Promise<{ success: boolean; error?: string }> {
+  const nowIso = new Date().toISOString();
+  updateLocalIssueRecord(issueId, (issue) => ({
+    ...issue,
+    media: [
+      ...(issue.media || []),
+      {
+        id: `m-${Date.now()}`,
+        issue_id: issueId,
+        file_url: fileUrl,
+        stage,
+        captured_at: nowIso,
+        exif_geom: null,
+        created_at: nowIso,
+      },
+    ],
+  }));
+
   try {
     const supabase = createClient();
     const { error } = await supabase.from('media').insert({
       issue_id: issueId,
       file_url: fileUrl,
       stage,
-      captured_at: new Date().toISOString(),
+      captured_at: nowIso,
     });
-    if (error) return { success: false, error: error.message };
+    if (error) {
+      console.warn('[data-service] Remote addIssueMedia warning, saved locally:', error.message);
+    }
     return { success: true };
   } catch (err) {
     return {
-      success: false,
-      error: err instanceof Error ? err.message : 'Failed to insert media record',
+      success: true,
+      error: err instanceof Error ? err.message : 'Saved locally only',
     };
   }
 }

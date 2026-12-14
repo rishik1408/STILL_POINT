@@ -1,66 +1,161 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { StillPointLogo } from '@/components/ui/StillPointLogo';
+import { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { StillPointBrand } from '@/components/ui/StillPointLogo';
 import { MagicRings } from '@/components/reactbits/MagicRings';
 import { Card, Button, Input } from '@/components/ui/shared';
 import { useAuth } from '@/lib/hooks/use-auth';
 import { createClient } from '@/lib/supabase-client';
-import { Shield, User, ArrowRight, Sparkles, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
+import {
+  Shield,
+  User,
+  ArrowRight,
+  Sparkles,
+  AlertCircle,
+  CheckCircle2,
+  ArrowLeft,
+  Phone,
+  MapPin,
+  Briefcase,
+} from 'lucide-react';
 import { UserRole } from '@/types';
+
+const BENGALURU_WARD_AREAS = [
+  'BBMP East Zone (Indiranagar / MG Road / Shivajinagar)',
+  'BBMP South Zone (Jayanagar / Koramangala / BTM Layout)',
+  'BBMP Mahadevapura Zone (Whitefield / Bellandur / KR Puram)',
+  'BBMP West Zone (Malleshwaram / Rajajinagar / Majestic)',
+  'BBMP Yelahanka Zone (Yelahanka / Hebbal / Jakkur)',
+  'BBMP Bommanahalli Zone (HSR Layout / Bommanahalli / Silk Board)',
+  'BBMP Dasarahalli Zone (Peenya / Dasarahalli / Jalahalli)',
+  'BBMP Rajarajeshwari Nagar Zone (RR Nagar / Kengeri / Mysore Rd)',
+];
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { loginAsDemo } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { user, profile, isDemo, loginAsDemo, refreshProfile } = useAuth();
 
-  const [isSignUp, setIsSignUp] = useState(false);
-  const [role, setRole] = useState<UserRole>('user');
+  const redirectParam = searchParams.get('redirect');
+  const roleParam = searchParams.get('role');
+  const modeParam = searchParams.get('mode');
+
+  const [isSignUp, setIsSignUp] = useState(modeParam === 'signup');
+  const [role, setRole] = useState<UserRole>(roleParam === 'official' ? 'official' : 'user');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [wardArea, setWardArea] = useState(BENGALURU_WARD_AREAS[0]);
+  const [department, setDepartment] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Sync URL role/mode params if they change
+  useEffect(() => {
+    if (roleParam === 'official') setRole('official');
+    if (modeParam === 'signup') setIsSignUp(true);
+  }, [roleParam, modeParam]);
+
+  // If already authenticated and there is a valid redirect, forward immediately
+  useEffect(() => {
+    if (!user && !isDemo) return;
+    if (!redirectParam) return;
+    if (redirectParam.startsWith('/official') && profile?.role !== 'official') return;
+    navigate(redirectParam, { replace: true });
+  }, [user, isDemo, profile?.role, redirectParam, navigate]);
+
+  const resolveDestination = (resolvedRole: UserRole) => {
+    if (redirectParam) {
+      if (redirectParam.startsWith('/official') && resolvedRole !== 'official') {
+        return '/user';
+      }
+      if (redirectParam.startsWith('/user') || redirectParam.startsWith('/official')) {
+        return redirectParam;
+      }
+    }
+    return resolvedRole === 'official' ? '/official' : '/user';
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setSuccessMsg(null);
     setLoading(true);
 
     try {
       const supabase = createClient();
       if (isSignUp) {
-        const { error } = await supabase.auth.signUp({
-          email,
+        if (!fullName.trim()) {
+          throw new Error('Please enter your full name.');
+        }
+        if (!phone.trim() || phone.replace(/\D/g, '').length < 8) {
+          throw new Error('Please enter a valid contact phone number.');
+        }
+        if (role === 'official' && !department.trim()) {
+          throw new Error('Please enter your municipal department or designation.');
+        }
+
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
           password,
           options: {
             data: {
-              full_name: fullName,
-              role: role,
+              full_name: fullName.trim(),
+              role,
+              phone: phone.trim(),
+              ward_area: wardArea,
+              ...(role === 'official' ? { department: department.trim() } : {}),
             },
           },
         });
         if (error) throw error;
-        alert('Account created! Please check your email or proceed with login.');
+
+        if (data.session) {
+          await refreshProfile();
+          navigate(resolveDestination(role), { replace: true });
+          return;
+        }
+
+        setSuccessMsg(
+          'Account created! Please check your email to confirm your address, or sign in below if auto-confirmed.'
+        );
         setIsSignUp(false);
       } else {
         const { data, error } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim(),
           password,
         });
         if (error) throw error;
 
-        // Route by role
-        if (role === 'official') {
-          navigate('/official');
-        } else {
-          navigate('/user');
+        // Determine actual account role from profiles table (or metadata fallback)
+        let resolvedRole: UserRole =
+          data.user?.user_metadata?.role === 'official' ? 'official' : 'user';
+        if (data.user?.id) {
+          const { data: profileRow } = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', data.user.id)
+            .single();
+          if (profileRow?.role === 'official' || profileRow?.role === 'user') {
+            resolvedRole = profileRow.role;
+          }
         }
+
+        await refreshProfile();
+        navigate(resolveDestination(resolvedRole), { replace: true });
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Authentication failed. Please check credentials or try Demo mode.');
+      setErrorMsg(
+        err.message || 'Authentication failed. Please check credentials or try Demo mode.'
+      );
     } finally {
       setLoading(false);
     }
   };
+
+  const isReportRedirect = redirectParam?.includes('/user/report');
+  const isOfficialRedirect = redirectParam?.startsWith('/official');
 
   return (
     <div className="min-h-screen bg-[#F6F4EF] grid grid-cols-1 lg:grid-cols-12">
@@ -81,18 +176,13 @@ export function LoginPage() {
         </div>
 
         <div className="relative z-10">
-          <Link to="/" className="inline-flex items-center gap-3 group">
-            <div className="w-11 h-11 rounded-2xl bg-[#26302A] border border-[#3D4B41] flex items-center justify-center shadow-sm">
-              <StillPointLogo variant="mark" inverted size={30} />
-            </div>
-            <div>
-              <span className="font-heading font-extrabold text-lg tracking-tight text-[#F6F4EF] block">
-                STILL POINT
-              </span>
-              <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#A3AD9C]">
-                Bengaluru BBMP · PIAMS
-              </span>
-            </div>
+          <Link to="/" className="inline-block group">
+            <StillPointBrand
+              inverted
+              subtitle="Bengaluru BBMP · PIAMS"
+              markSize={30}
+              wordmarkClassName="text-xl"
+            />
           </Link>
         </div>
 
@@ -109,7 +199,7 @@ export function LoginPage() {
           <ul className="space-y-2.5 text-xs text-[#E4E0D6] pt-2">
             <li className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-[#C58A66]" />
-              <span>Real-time Supabase sync across web &amp; mobile</span>
+              <span>Verified citizen identity for accountable defect intake</span>
             </li>
             <li className="flex items-center gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-[#C58A66]" />
@@ -131,16 +221,11 @@ export function LoginPage() {
       </div>
 
       {/* Right Auth Form Panel */}
-      <div className="lg:col-span-7 flex flex-col justify-center py-12 px-4 sm:px-8 lg:px-16">
+      <div className="lg:col-span-7 flex flex-col justify-center py-10 px-4 sm:px-8 lg:px-16">
         <div className="sm:mx-auto sm:w-full sm:max-w-md">
-          <div className="text-center lg:text-left mb-6">
+          <div className="text-center lg:text-left mb-5">
             <Link to="/" className="inline-flex lg:hidden items-center gap-3 mb-5">
-              <div className="w-11 h-11 rounded-2xl bg-white border border-[#E4E0D6] flex items-center justify-center shadow-sm">
-                <StillPointLogo variant="mark" size={30} />
-              </div>
-              <span className="font-heading font-extrabold text-xl tracking-tight text-[#26302A]">
-                STILL POINT
-              </span>
+              <StillPointBrand markSize={30} wordmarkClassName="text-xl" />
             </Link>
             <h2 className="text-2xl sm:text-3xl font-heading font-extrabold text-[#26302A]">
               {isSignUp ? 'Create Civic Account' : 'Sign in to Portal'}
@@ -150,8 +235,27 @@ export function LoginPage() {
             </p>
           </div>
 
+          {/* Contextual Redirect Notice */}
+          {(isReportRedirect || isOfficialRedirect) && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-[#C58A66]/15 border border-[#C58A66]/40 text-[#26302A] text-xs flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-[#C58A66] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  {isReportRedirect
+                    ? 'Sign in or Sign up required to report a defect'
+                    : 'Municipal Official credentials required'}
+                </p>
+                <p className="text-[#5E6F63] mt-0.5">
+                  {isReportRedirect
+                    ? 'Please log in or create an account with your basic contact details before uploading defect photos.'
+                    : 'Sign in with a Municipal Official account (or use Demo Official below) to access the Ward Command Console.'}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Instant Demo Switcher Banner */}
-          <div className="mb-6 p-4 rounded-2xl bg-[#EDE9E0]/90 border border-[#E4E0D6] space-y-3">
+          <div className="mb-5 p-4 rounded-2xl bg-[#EDE9E0]/90 border border-[#E4E0D6] space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[#C58A66]" />
@@ -166,7 +270,7 @@ export function LoginPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => loginAsDemo('user')}
+                onClick={() => loginAsDemo('user', redirectParam)}
                 className="gap-1.5 border-[#D5CFBE] bg-white text-xs hover:bg-[#FAF9F5]"
               >
                 <User className="w-3.5 h-3.5 text-[#C58A66]" />
@@ -176,7 +280,7 @@ export function LoginPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => loginAsDemo('official')}
+                onClick={() => loginAsDemo('official', redirectParam)}
                 className="gap-1.5 border-[#D5CFBE] bg-white text-xs hover:bg-[#FAF9F5]"
               >
                 <Shield className="w-3.5 h-3.5 text-[#5E6F63]" />
@@ -186,112 +290,183 @@ export function LoginPage() {
           </div>
 
           {/* Auth Form Card */}
-          <Card variant="white" className="p-6 sm:p-8 space-y-6 border-[#E4E0D6] shadow-sm">
-          {/* Role Switcher */}
-          <div className="grid grid-cols-2 gap-2 p-1 bg-[#EDE9E0] rounded-xl border border-[#E4E0D6]">
-            <button
-              type="button"
-              onClick={() => setRole('user')}
-              className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
-                role === 'user'
-                  ? 'bg-white text-[#26302A] shadow-sm'
-                  : 'text-[#5E6F63] hover:text-[#26302A]'
-              }`}
-            >
-              <User className="w-3.5 h-3.5 text-[#C58A66]" />
-              <span>Public Citizen</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setRole('official')}
-              className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
-                role === 'official'
-                  ? 'bg-[#26302A] text-white shadow-sm'
-                  : 'text-[#5E6F63] hover:text-[#26302A]'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5 text-[#C58A66]" />
-              <span>Municipal Official</span>
-            </button>
-          </div>
-
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-[#A84835]/15 border border-[#A84835]/30 text-[#A84835] text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMsg}</span>
+          <Card variant="white" className="p-6 sm:p-8 space-y-5 border-[#E4E0D6] shadow-sm">
+            {/* Role Switcher */}
+            <div className="grid grid-cols-2 gap-2 p-1 bg-[#EDE9E0] rounded-xl border border-[#E4E0D6]">
+              <button
+                type="button"
+                onClick={() => setRole('user')}
+                className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
+                  role === 'user'
+                    ? 'bg-white text-[#26302A] shadow-sm'
+                    : 'text-[#5E6F63] hover:text-[#26302A]'
+                }`}
+              >
+                <User className="w-3.5 h-3.5 text-[#C58A66]" />
+                <span>Public Citizen</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRole('official')}
+                className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
+                  role === 'official'
+                    ? 'bg-[#26302A] text-white shadow-sm'
+                    : 'text-[#5E6F63] hover:text-[#26302A]'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5 text-[#C58A66]" />
+                <span>Municipal Official</span>
+              </button>
             </div>
-          )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {isSignUp && (
-              <div>
-                <label className="block text-xs font-semibold text-[#26302A] mb-1">
-                  Full Name
-                </label>
-                <Input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Aditi Verma"
-                  className="bg-[#F6F4EF]"
-                />
+            {errorMsg && (
+              <div className="p-3 rounded-xl bg-[#A84835]/15 border border-[#A84835]/30 text-[#A84835] text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errorMsg}</span>
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-semibold text-[#26302A] mb-1">
-                Email Address
-              </label>
-              <Input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                className="bg-[#F6F4EF]"
-              />
+            {successMsg && (
+              <div className="p-3 rounded-xl bg-[#15803D]/15 border border-[#15803D]/30 text-[#15803D] text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {isSignUp && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                      Full Name <span className="text-[#A84835]">*</span>
+                    </label>
+                    <Input
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="e.g. Aditi Verma"
+                      className="bg-[#F6F4EF]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                      Phone Number <span className="text-[#A84835]">*</span>
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-3.5 h-3.5 text-[#5E6F63] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Input
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="+91 98765 43210"
+                        className="bg-[#F6F4EF] pl-9"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                      Neighborhood / BBMP Zone <span className="text-[#A84835]">*</span>
+                    </label>
+                    <div className="relative">
+                      <MapPin className="w-3.5 h-3.5 text-[#5E6F63] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        required
+                        value={wardArea}
+                        onChange={(e) => setWardArea(e.target.value)}
+                        className="w-full rounded-xl border border-[#D5CFBE] bg-[#F6F4EF] pl-9 pr-3 py-2 text-sm text-[#26302A] focus:outline-none focus:ring-2 focus:ring-[#C58A66]/40"
+                      >
+                        {BENGALURU_WARD_AREAS.map((area) => (
+                          <option key={area} value={area}>
+                            {area}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {role === 'official' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                        Department / Designation <span className="text-[#A84835]">*</span>
+                      </label>
+                      <div className="relative">
+                        <Briefcase className="w-3.5 h-3.5 text-[#5E6F63] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Input
+                          type="text"
+                          required
+                          value={department}
+                          onChange={(e) => setDepartment(e.target.value)}
+                          placeholder="e.g. Executive Engineer — Road Infrastructure"
+                          className="bg-[#F6F4EF] pl-9"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                  Email Address <span className="text-[#A84835]">*</span>
+                </label>
+                <Input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="bg-[#F6F4EF]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#26302A] mb-1">
+                  Password <span className="text-[#A84835]">*</span>
+                </label>
+                <Input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="bg-[#F6F4EF]"
+                />
+              </div>
+
+              <Button
+                type="submit"
+                variant={role === 'official' ? 'primary' : 'clay'}
+                size="lg"
+                loading={loading}
+                className="w-full justify-center mt-2 shadow-sm"
+              >
+                <span>{isSignUp ? 'Create Account & Continue' : 'Sign In'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            </form>
+
+            {/* Toggle between Sign In and Sign Up */}
+            <div className="text-center pt-2 border-t border-[#E4E0D6]">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsSignUp(!isSignUp);
+                  setErrorMsg(null);
+                  setSuccessMsg(null);
+                }}
+                className="text-xs text-[#5E6F63] hover:text-[#26302A] font-semibold underline underline-offset-4"
+              >
+                {isSignUp
+                  ? 'Already have an account? Sign in'
+                  : "Don't have an account? Sign up with basic info"}
+              </button>
             </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#26302A] mb-1">
-                Password
-              </label>
-              <Input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="bg-[#F6F4EF]"
-              />
-            </div>
-
-            <Button
-              type="submit"
-              variant={role === 'official' ? 'primary' : 'clay'}
-              size="lg"
-              loading={loading}
-              className="w-full justify-center mt-2 shadow-sm"
-            >
-              <span>{isSignUp ? 'Create Account' : 'Sign In'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </Button>
-          </form>
-
-          {/* Toggle between Sign In and Sign Up */}
-          <div className="text-center pt-2 border-t border-[#E4E0D6]">
-            <button
-              type="button"
-              onClick={() => setIsSignUp(!isSignUp)}
-              className="text-xs text-[#5E6F63] hover:text-[#26302A] font-semibold underline underline-offset-4"
-            >
-              {isSignUp
-                ? 'Already have an account? Sign in'
-                : "Don't have an account? Create one"}
-            </button>
-          </div>
-        </Card>
+          </Card>
         </div>
       </div>
     </div>

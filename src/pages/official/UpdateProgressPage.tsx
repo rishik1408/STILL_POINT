@@ -148,7 +148,7 @@ export function UpdateProgressPage() {
       let mediaUrl = photoPreview;
       if (photoFile) {
         const uploaded = await uploadMediaFile(photoFile, 'after');
-        if (uploaded) mediaUrl = uploaded;
+        mediaUrl = uploaded || imageBase64 || photoPreview;
       }
 
       if (mediaUrl) {
@@ -284,7 +284,7 @@ export function UpdateProgressPage() {
                       key={s.name}
                       type="button"
                       onClick={() => handleSelectSample(s)}
-                      className="text-left p-2 rounded-lg border border-[#E4E0D6] bg-[#EDE9E0] text-[11px] font-medium text-[#26302A] line-clamp-1 hover:bg-[#E4E0D6]"
+                      className="text-left p-2.5 rounded-lg border border-[#E4E0D6] bg-[#EDE9E0] text-[11px] font-medium text-[#26302A] truncate hover:bg-[#E4E0D6]"
                     >
                       {s.name}
                     </button>

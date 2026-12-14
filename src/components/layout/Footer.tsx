@@ -1,4 +1,4 @@
-import { StillPointLogo } from '@/components/ui/StillPointLogo';
+import { StillPointBrand } from '@/components/ui/StillPointLogo';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, MapPin, Cpu, Heart } from 'lucide-react';
 
@@ -9,19 +9,11 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-10 lg:gap-12">
           {/* Brand Info */}
           <div className="md:col-span-2 space-y-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-[#F6F4EF] border border-[#D5CFBE] flex items-center justify-center shadow-sm">
-                <StillPointLogo variant="mark" size={34} />
-              </div>
-              <div>
-                <span className="font-heading font-extrabold text-xl tracking-tight text-[#26302A] block">
-                  STILL POINT
-                </span>
-                <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#5E6F63]">
-                  Public Infrastructure Asset Monitoring System
-                </span>
-              </div>
-            </div>
+            <StillPointBrand
+              subtitle="Public Infrastructure Asset Monitoring System"
+              markSize={32}
+              wordmarkClassName="text-xl"
+            />
             <p className="text-sm text-[#5E6F63] leading-relaxed max-w-md pt-2">
               STILL POINT is an open-architecture civic intelligence platform connecting citizens and municipal engineers. Real-time spatial EXIF photo capture, deterministic PostGIS ward routing, and verified before-and-after AI audit verification.
             </p>

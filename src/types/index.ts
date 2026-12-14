@@ -20,6 +20,9 @@ export interface Profile {
   full_name: string;
   role: UserRole;
   authority_id: string | null;
+  phone?: string | null;
+  ward_area?: string | null;
+  department?: string | null;
   created_at: string;
 }
 

@@ -66,6 +66,7 @@ export default {
       fontFamily: {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
         heading: ['"Plus Jakarta Sans"', 'Inter', 'sans-serif'],
+        brand: ['"Barriecito"', 'cursive'],
       },
       boxShadow: {
         'card': '0 1px 3px 0 rgba(38, 48, 42, 0.05), 0 1px 2px 0 rgba(38, 48, 42, 0.03)',
