@@ -90,7 +90,7 @@ export function PWAInstallModal({
               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#EDE9E0] text-[10px] font-bold uppercase tracking-wider text-[#C58A66] mb-0.5">
                 <span>Progressive Web App (PWA)</span>
               </div>
-              <h3 className="text-xl font-serif font-bold text-[#26302A]">
+              <h3 className="text-xl font-heading font-bold text-[#26302A]">
                 Get STILL POINT Mobile App
               </h3>
               <p className="text-xs text-[#5E6F63]">
@@ -103,7 +103,7 @@ export function PWAInstallModal({
           <div className="space-y-3">
             <button
               onClick={handleNativeInstall}
-              className="w-full py-3.5 px-5 rounded-2xl bg-[#C58A66] hover:bg-[#B37854] text-white font-serif font-bold text-sm flex items-center justify-center gap-2.5 shadow-md hover:shadow-lg transition-all cursor-pointer"
+              className="w-full py-3.5 px-5 rounded-2xl bg-[#C58A66] hover:bg-[#B37854] text-white font-heading font-bold text-sm flex items-center justify-center gap-2.5 shadow-md hover:shadow-lg transition-all cursor-pointer"
             >
               <Smartphone className="h-5 w-5" />
               <span>Install App on this Device</span>

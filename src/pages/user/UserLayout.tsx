@@ -19,12 +19,19 @@ export function UserLayout() {
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex flex-col w-64 lg:w-72 bg-[#EDE9E0] border-r border-[#E4E0D6] shrink-0 min-h-screen sticky top-0 h-screen">
         {/* Brand header */}
-        <div className="p-6 border-b border-[#E4E0D6]">
-          <Link to="/" className="block">
-            <StillPointLogo
-              size={50}
-              subtitle="Citizen Field Portal"
-            />
+        <div className="p-5 border-b border-[#E4E0D6]">
+          <Link to="/" className="flex items-center gap-3 group">
+            <div className="w-10 h-10 rounded-xl bg-white border border-[#E4E0D6] shadow-sm flex items-center justify-center shrink-0 group-hover:border-[#C58A66] transition-colors">
+              <StillPointLogo variant="mark" size={26} />
+            </div>
+            <div className="min-w-0">
+              <span className="font-heading font-extrabold text-sm tracking-tight text-[#26302A] block truncate">
+                STILL POINT
+              </span>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5E6F63] block truncate">
+                Citizen Field Portal
+              </span>
+            </div>
           </Link>
         </div>
 
@@ -97,11 +104,14 @@ export function UserLayout() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
         {/* Mobile Header */}
-        <header className="md:hidden flex items-center justify-between px-6 py-4 bg-[#EDE9E0] border-b border-[#E4E0D6] sticky top-0 z-30">
-          <Link to="/">
-            <StillPointLogo
-              size={36}
-            />
+        <header className="md:hidden flex items-center justify-between px-5 py-3.5 bg-[#EDE9E0]/95 backdrop-blur-md border-b border-[#E4E0D6] sticky top-0 z-30">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-white border border-[#E4E0D6] flex items-center justify-center">
+              <StillPointLogo variant="mark" size={20} />
+            </div>
+            <span className="font-heading font-extrabold text-sm tracking-tight text-[#26302A]">
+              STILL POINT
+            </span>
           </Link>
           <button
             onClick={signOut}

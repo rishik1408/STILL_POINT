@@ -17,13 +17,19 @@ export function OfficialLayout() {
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex flex-col w-64 lg:w-72 bg-[#26302A] text-[#F6F4EF] shrink-0 min-h-screen sticky top-0 h-screen">
         {/* Brand header */}
-        <div className="p-6 border-b border-[#3D4B41]">
-          <Link to="/" className="block">
-            <StillPointLogo
-              size={50}
-              inverted={true}
-              subtitle="Municipal Command Console"
-            />
+        <div className="p-5 border-b border-[#3D4B41]">
+          <Link to="/" className="flex items-center gap-3 group">
+            <div className="w-10 h-10 rounded-xl bg-[#34423A] border border-[#4D5E52] shadow-sm flex items-center justify-center shrink-0 group-hover:border-[#C58A66] transition-colors">
+              <StillPointLogo variant="mark" inverted size={26} />
+            </div>
+            <div className="min-w-0">
+              <span className="font-heading font-extrabold text-sm tracking-tight text-[#F6F4EF] block truncate">
+                STILL POINT
+              </span>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#A3AD9C] block truncate">
+                Municipal Command Console
+              </span>
+            </div>
           </Link>
         </div>
 
@@ -95,12 +101,14 @@ export function OfficialLayout() {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 pb-16 md:pb-0">
         {/* Mobile Header */}
-        <header className="md:hidden flex items-center justify-between px-6 py-4 bg-[#26302A] text-[#F6F4EF] sticky top-0 z-30">
-          <Link to="/">
-            <StillPointLogo
-              size={36}
-              inverted={true}
-            />
+        <header className="md:hidden flex items-center justify-between px-5 py-3.5 bg-[#26302A]/95 backdrop-blur-md text-[#F6F4EF] sticky top-0 z-30">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#34423A] border border-[#4D5E52] flex items-center justify-center">
+              <StillPointLogo variant="mark" inverted size={20} />
+            </div>
+            <span className="font-heading font-extrabold text-sm tracking-tight text-[#F6F4EF]">
+              STILL POINT
+            </span>
           </Link>
           <button
             onClick={signOut}

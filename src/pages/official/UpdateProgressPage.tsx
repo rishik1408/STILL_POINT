@@ -203,7 +203,7 @@ export function UpdateProgressPage() {
             <span className="text-xs font-mono font-bold text-[#5E6F63]">
               STP-{issue.id.slice(0, 8).toUpperCase()}
             </span>
-            <h1 className="text-xl font-serif font-bold text-[#26302A]">
+            <h1 className="text-xl font-heading font-bold text-[#26302A]">
               Log Repair Proof & AI Verification
             </h1>
           </div>
@@ -353,7 +353,7 @@ export function UpdateProgressPage() {
                   ) : (
                     <XCircle className="w-5 h-5 text-[#A84835]" />
                   )}
-                  <span className="font-serif font-bold text-base text-[#26302A]">
+                  <span className="font-heading font-bold text-base text-[#26302A]">
                     AI Audit Verdict: {auditResult.verdict} ({(auditResult.confidence * 100).toFixed(0)}% Rigor)
                   </span>
                 </div>

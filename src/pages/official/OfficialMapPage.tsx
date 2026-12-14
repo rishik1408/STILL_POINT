@@ -84,7 +84,7 @@ export function OfficialMapPage() {
       <div className="bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <h1 className="text-2xl font-serif font-bold text-[#26302A]">
+            <h1 className="text-2xl font-heading font-bold text-[#26302A]">
               Ward Dispatch &amp; Field Crew Map
             </h1>
             <span

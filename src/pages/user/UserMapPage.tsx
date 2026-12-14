@@ -79,7 +79,7 @@ export function UserMapPage() {
       {/* Top Header & Filter Controls */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6]">
         <div>
-          <h1 className="text-2xl font-serif font-bold text-[#26302A]">
+          <h1 className="text-2xl font-heading font-bold text-[#26302A]">
             Infrastructure Spatial Map
           </h1>
           <p className="text-sm text-[#5E6F63] mt-1">

@@ -117,7 +117,7 @@ export function AssetRegistryPage() {
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#26302A] text-white text-[11px] font-semibold mb-2">
             <span>BBMP Bengaluru Jurisdiction</span>
           </div>
-          <h1 className="text-2xl font-serif font-bold text-[#26302A]">
+          <h1 className="text-2xl font-heading font-bold text-[#26302A]">
             Municipal Asset & Grievance Registry
           </h1>
           <p className="text-sm text-[#5E6F63] mt-0.5">
@@ -147,7 +147,7 @@ export function AssetRegistryPage() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
             Monitored Assets
           </span>
-          <p className="text-2xl font-serif font-bold text-[#26302A] mt-1">
+          <p className="text-2xl font-heading font-bold text-[#26302A] mt-1">
             {assets.length}
           </p>
           <span className="text-[10px] text-[#5E6F63]">Arterials, footpaths & shelters</span>
@@ -164,7 +164,7 @@ export function AssetRegistryPage() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#C58A66]">
             Reported Issues
           </span>
-          <p className="text-2xl font-serif font-bold text-[#C58A66] mt-1">
+          <p className="text-2xl font-heading font-bold text-[#C58A66] mt-1">
             {issues.length}
           </p>
           <span className="text-[10px] text-[#A84835] font-semibold">
@@ -176,7 +176,7 @@ export function AssetRegistryPage() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
             Good Condition (70+)
           </span>
-          <p className="text-2xl font-serif font-bold text-[#15803D] mt-1">
+          <p className="text-2xl font-heading font-bold text-[#15803D] mt-1">
             {goodCount}
           </p>
           <span className="text-[10px] text-[#15803D] font-medium">Standard compliant</span>
@@ -186,7 +186,7 @@ export function AssetRegistryPage() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E6F63]">
             BBMP Zones
           </span>
-          <p className="text-2xl font-serif font-bold text-[#26302A] mt-1">
+          <p className="text-2xl font-heading font-bold text-[#26302A] mt-1">
             8 Zones
           </p>
           <span className="text-[10px] text-[#5E6F63]">East, West, South, Yelahanka, Mahadevapura, Bommanahalli, Dasarahalli, RR Nagar</span>
@@ -197,7 +197,7 @@ export function AssetRegistryPage() {
       <div className="flex border-b border-[#E4E0D6] gap-2">
         <button
           onClick={() => setActiveTab('assets')}
-          className={`pb-3 px-4 font-serif font-bold text-sm sm:text-base border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+          className={`pb-3 px-4 font-heading font-bold text-sm sm:text-base border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
             activeTab === 'assets'
               ? 'border-[#26302A] text-[#26302A]'
               : 'border-transparent text-[#5E6F63] hover:text-[#26302A]'
@@ -209,7 +209,7 @@ export function AssetRegistryPage() {
 
         <button
           onClick={() => setActiveTab('issues')}
-          className={`pb-3 px-4 font-serif font-bold text-sm sm:text-base border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+          className={`pb-3 px-4 font-heading font-bold text-sm sm:text-base border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
             activeTab === 'issues'
               ? 'border-[#C58A66] text-[#C58A66]'
               : 'border-transparent text-[#5E6F63] hover:text-[#26302A]'
@@ -573,7 +573,7 @@ export function AssetRegistryPage() {
                           </span>
                         </div>
 
-                        <h3 className="font-serif font-bold text-base text-[#26302A] truncate">
+                        <h3 className="font-heading font-bold text-base text-[#26302A] truncate">
                           {issue.category}
                         </h3>
 
@@ -660,7 +660,7 @@ export function AssetRegistryPage() {
                   {selectedIssueDetail.status}
                 </span>
               </div>
-              <h2 className="text-2xl font-serif font-bold text-[#26302A]">
+              <h2 className="text-2xl font-heading font-bold text-[#26302A]">
                 {selectedIssueDetail.category}
               </h2>
               <p className="text-xs text-[#5E6F63]">

@@ -23,28 +23,40 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
   ];
 
   return (
-    <nav className="sticky top-0 z-50 bg-[#F6F4EF]/90 backdrop-blur-md border-b border-[#E4E0D6]">
-      <div className="max-w-7xl mx-auto px-6 lg:px-8 h-20 flex items-center justify-between">
-        {/* Brand / Logo */}
-        <Link to="/" className="flex items-center gap-3 group focus:outline-none">
-          <StillPointLogo
-            size={48}
-            className="hover:opacity-90 transition-opacity"
-          />
+    <nav className="sticky top-0 z-50 bg-[#F6F4EF]/85 backdrop-blur-xl border-b border-[#E4E0D6]/90">
+      <div className="max-w-7xl mx-auto px-6 lg:px-8 h-18 py-3 flex items-center justify-between gap-4">
+        {/* Brand / Separated Eye Mark + Wordmark */}
+        <Link to="/" className="flex items-center gap-3 group focus:outline-none shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-white border border-[#E4E0D6] shadow-sm flex items-center justify-center group-hover:border-[#C58A66] transition-colors">
+            <StillPointLogo variant="mark" size={28} />
+          </div>
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <span className="font-heading font-extrabold text-base tracking-tight text-[#26302A]">
+                STILL POINT
+              </span>
+              <span className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-[#E4E0D6]/80 text-[10px] font-mono font-semibold text-[#5E6F63]">
+                PIAMS
+              </span>
+            </div>
+            <span className="text-[10px] font-medium tracking-wider uppercase text-[#5E6F63] hidden sm:block">
+              Bengaluru Civic Intelligence
+            </span>
+          </div>
         </Link>
 
         {/* Desktop Nav Links */}
-        <div className="hidden md:flex items-center gap-1 lg:gap-2">
+        <div className="hidden lg:flex items-center gap-1 p-1 rounded-2xl bg-[#EDE9E0]/75 border border-[#E4E0D6] shrink-0">
           {navLinks.map((link) => {
             const isActive = location.pathname === link.href;
             return (
               <Link
                 key={link.href}
                 to={link.href}
-                className={`px-3.5 py-2 rounded-xl text-sm font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium whitespace-nowrap transition-all ${
                   isActive
-                    ? 'text-[#26302A] bg-[#E4E0D6]/60 font-semibold'
-                    : 'text-[#5E6F63] hover:text-[#26302A] hover:bg-[#E4E0D6]/40'
+                    ? 'text-[#26302A] bg-white shadow-sm font-semibold'
+                    : 'text-[#5E6F63] hover:text-[#26302A] hover:bg-white/50'
                 }`}
               >
                 {link.label}
@@ -54,15 +66,15 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
         </div>
 
         {/* Right Action CTAs */}
-        <div className="hidden sm:flex items-center gap-3">
+        <div className="hidden sm:flex items-center gap-2.5 shrink-0">
           {onOpenPwaModal && (
             <Button
               variant="outline"
               size="sm"
               onClick={onOpenPwaModal}
-              className="gap-2 border-[#E4E0D6] text-[#26302A] hover:bg-[#E4E0D6]/60"
+              className="gap-2 bg-white/70 border-[#D5CFBE] text-[#26302A] hover:bg-white"
             >
-              <Download className="w-4 h-4 text-[#C58A66]" />
+              <Download className="w-3.5 h-3.5 text-[#C58A66]" />
               <span>Download App</span>
             </Button>
           )}

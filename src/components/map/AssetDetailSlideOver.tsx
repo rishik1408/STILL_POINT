@@ -91,7 +91,7 @@ export function AssetDetailSlideOver({
                 {issue ? issue.category : currentAsset?.asset_type.replace('_', ' ')}
               </span>
             </div>
-            <h3 className="text-lg font-serif font-bold text-[#26302A] leading-snug">
+            <h3 className="text-lg font-heading font-bold text-[#26302A] leading-snug">
               {currentAsset?.name}
             </h3>
             <p className="text-xs text-[#5E6F63] flex items-center gap-1 mt-1 font-mono">
@@ -135,7 +135,7 @@ export function AssetDetailSlideOver({
               <div className="flex items-center gap-3">
                 <Clock className={`h-5 w-5 ${slaInfo.isBreached ? 'text-[#A84835]' : 'text-[#5E6F63]'}`} />
                 <div>
-                  <p className="text-xs font-serif font-bold">Municipal SLA Deadline</p>
+                  <p className="text-xs font-heading font-bold">Municipal SLA Deadline</p>
                   <p className="text-xs font-mono opacity-80">{formatDate(issue.sla_due_at || '')}</p>
                 </div>
               </div>
@@ -176,7 +176,7 @@ export function AssetDetailSlideOver({
             <div className="border-l-2 border-[#E4E0D6] pl-4 space-y-4 ml-1">
               <div className="relative">
                 <div className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-[#26302A] ring-4 ring-[#F6F4EF]" />
-                <p className="text-xs font-serif font-bold text-[#26302A]">Defect Reported by Citizen</p>
+                <p className="text-xs font-heading font-bold text-[#26302A]">Defect Reported by Citizen</p>
                 <p className="text-[10px] font-mono text-[#A3AD9C]">{issue ? formatDateTime(issue.created_at) : 'Initial Entry'}</p>
               </div>
 
@@ -189,7 +189,7 @@ export function AssetDetailSlideOver({
                       ? 'bg-[#A84835]'
                       : 'bg-[#C58A66]'
                   }`} />
-                  <p className="text-xs font-serif font-bold text-[#26302A]">
+                  <p className="text-xs font-heading font-bold text-[#26302A]">
                     Status: {u.new_status}
                   </p>
                   {u.notes && <p className="text-xs text-[#5E6F63] mt-0.5 font-sans">{u.notes}</p>}

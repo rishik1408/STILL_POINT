@@ -344,7 +344,7 @@ export function StatCard({ title, value, icon, trend, color = 'bark' }: StatCard
       <div className="flex items-start justify-between">
         <div>
           <p className="text-xs font-semibold text-[#5E6F63] uppercase tracking-wider">{title}</p>
-          <p className="mt-1.5 text-3xl font-bold font-serif text-[#26302A] tracking-tight">{value}</p>
+          <p className="mt-1.5 text-3xl font-bold font-heading text-[#26302A] tracking-tight">{value}</p>
           {trend && (
             <p className={cn('mt-1.5 text-xs font-medium', trend.value >= 0 ? 'text-[#5E6F63]' : 'text-[#A84835]')}>
               {trend.value >= 0 ? '↑' : '↓'} {Math.abs(trend.value)}% {trend.label}
@@ -374,7 +374,7 @@ export function EmptyState({ icon, title, description, action }: EmptyStateProps
       <div className="mb-4 p-4 rounded-2xl bg-[#E4E0D6]/50 text-[#5E6F63] border border-[#E4E0D6]">
         {icon}
       </div>
-      <h3 className="text-lg font-serif font-bold text-[#26302A] tracking-tight">{title}</h3>
+      <h3 className="text-lg font-heading font-bold text-[#26302A] tracking-tight">{title}</h3>
       <p className="mt-1 text-sm text-[#5E6F63] max-w-sm">{description}</p>
       {action && <div className="mt-6">{action}</div>}
     </div>

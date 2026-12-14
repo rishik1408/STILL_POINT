@@ -352,7 +352,7 @@ export function ReportIssuePage() {
     <div className="max-w-4xl mx-auto space-y-8">
       {/* Title */}
       <div className="bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6]">
-        <h1 className="text-2xl font-serif font-bold text-[#26302A]">
+        <h1 className="text-2xl font-heading font-bold text-[#26302A]">
           Report Infrastructure Defect
         </h1>
         <p className="text-sm text-[#5E6F63] mt-1">
@@ -373,7 +373,7 @@ export function ReportIssuePage() {
               <Camera className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-serif font-bold text-[#26302A]">
+              <h2 className="text-lg font-heading font-bold text-[#26302A]">
                 Step 1: Defect Photographic Evidence
               </h2>
               <p className="text-xs text-[#5E6F63]">
@@ -593,7 +593,7 @@ export function ReportIssuePage() {
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-serif font-bold text-[#26302A]">
+              <h2 className="text-lg font-heading font-bold text-[#26302A]">
                 Step 2: AI Defect Classification & Triage
               </h2>
               <p className="text-xs text-[#5E6F63]">
@@ -759,7 +759,7 @@ export function ReportIssuePage() {
               <CheckCircle2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-serif font-bold text-[#26302A]">
+              <h2 className="text-lg font-heading font-bold text-[#26302A]">
                 Step 3: Citizen Verification & Review
               </h2>
               <p className="text-xs text-[#5E6F63]">
@@ -870,7 +870,7 @@ export function ReportIssuePage() {
               <ShieldCheck className="w-5 h-5 text-[#C58A66]" />
             </div>
             <div>
-              <h2 className="text-lg font-serif font-bold text-[#26302A]">
+              <h2 className="text-lg font-heading font-bold text-[#26302A]">
                 Step 4: Deterministic PostGIS Ward Routing
               </h2>
               <p className="text-xs text-[#5E6F63]">
@@ -910,7 +910,7 @@ export function ReportIssuePage() {
                   </div>
 
                   <div className="space-y-1">
-                    <h3 className="text-xl font-serif font-bold text-[#26302A]">
+                    <h3 className="text-xl font-heading font-bold text-[#26302A]">
                       {activeAuthority.ward_name}
                     </h3>
                     <p className="text-sm text-[#5E6F63]">
@@ -1028,7 +1028,7 @@ export function ReportIssuePage() {
           </div>
 
           <div className="space-y-2">
-            <h2 className="text-2xl font-serif font-bold text-[#26302A]">
+            <h2 className="text-2xl font-heading font-bold text-[#26302A]">
               Infrastructure Defect Logged Successfully
             </h2>
             <p className="text-sm text-[#5E6F63] max-w-md mx-auto">

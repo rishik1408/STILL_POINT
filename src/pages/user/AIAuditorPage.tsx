@@ -73,7 +73,7 @@ export function AIAuditorPage() {
       {/* Header */}
       <div className="bg-[#EDE9E0] p-6 rounded-2xl border border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-serif font-bold text-[#26302A]">
+          <h1 className="text-2xl font-heading font-bold text-[#26302A]">
             AI Repair Auditor & Closed-Loop Verification
           </h1>
           <p className="text-sm text-[#5E6F63] mt-1">
@@ -132,7 +132,7 @@ export function AIAuditorPage() {
                   <span className="text-xs font-bold text-[#5E6F63] uppercase tracking-wider">
                     Paired Photo Evaluation
                   </span>
-                  <h3 className="text-lg font-serif font-bold text-[#26302A] mt-0.5">
+                  <h3 className="text-lg font-heading font-bold text-[#26302A] mt-0.5">
                     {selectedIssue?.category} — {selectedIssue?.asset?.name || 'Ward Asset'}
                   </h3>
                 </div>
@@ -195,7 +195,7 @@ export function AIAuditorPage() {
                         <span className="text-xs uppercase font-bold tracking-wider text-[#5E6F63]">
                           Audit Verdict
                         </span>
-                        <h4 className="text-xl font-serif font-bold text-[#26302A]">
+                        <h4 className="text-xl font-heading font-bold text-[#26302A]">
                           {auditResult.verdict}
                         </h4>
                       </div>

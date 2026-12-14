@@ -201,7 +201,7 @@ export function OfficialDashboardPage() {
               </span>
             </div>
           </div>
-          <h1 className="text-2xl font-serif font-bold text-[#26302A]">
+          <h1 className="text-2xl font-heading font-bold text-[#26302A]">
             Municipal Works Command Console
           </h1>
           <p className="text-sm text-[#5E6F63] mt-0.5">
@@ -255,7 +255,7 @@ export function OfficialDashboardPage() {
               <Layers className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-serif font-bold text-[#26302A] mt-2">
+          <p className="text-3xl font-heading font-bold text-[#26302A] mt-2">
             {computedStats.total_assets}
           </p>
           <span className="text-xs text-[#5E6F63] mt-1 block">
@@ -272,7 +272,7 @@ export function OfficialDashboardPage() {
               <AlertTriangle className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-serif font-bold text-[#26302A] mt-2">
+          <p className="text-3xl font-heading font-bold text-[#26302A] mt-2">
             {computedStats.open_issues}
           </p>
           <span className="text-xs text-[#C58A66] font-semibold mt-1 block">
@@ -289,7 +289,7 @@ export function OfficialDashboardPage() {
               <CheckCircle2 className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-serif font-bold text-[#15803D] mt-2">
+          <p className="text-3xl font-heading font-bold text-[#15803D] mt-2">
             {computedStats.verified_repairs}
           </p>
           <span className="text-xs text-[#5E6F63] mt-1 block">
@@ -306,7 +306,7 @@ export function OfficialDashboardPage() {
               <Clock className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-serif font-bold text-[#26302A] mt-2">
+          <p className="text-3xl font-heading font-bold text-[#26302A] mt-2">
             {slaCompliancePct}%
           </p>
           <span
@@ -325,7 +325,7 @@ export function OfficialDashboardPage() {
       <Card className="p-0 overflow-hidden border-[#E4E0D6]">
         <div className="p-6 bg-[#EDE9E0] border-b border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h3 className="text-lg font-serif font-bold text-[#26302A]">
+            <h3 className="text-lg font-heading font-bold text-[#26302A]">
               Prioritized Ward Ticket Intake Queue
             </h3>
             <p className="text-xs text-[#5E6F63] mt-0.5">
@@ -466,7 +466,7 @@ export function OfficialDashboardPage() {
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#F6F4EF] rounded-2xl max-w-2xl w-full border border-[#E4E0D6] shadow-xl overflow-hidden">
             <div className="p-6 bg-[#EDE9E0] border-b border-[#E4E0D6] flex items-center justify-between">
-              <h3 className="font-serif font-bold text-lg text-[#26302A]">
+              <h3 className="font-heading font-bold text-lg text-[#26302A]">
                 Generated Statutory Ward Notice
               </h3>
               <button
