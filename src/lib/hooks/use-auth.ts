@@ -55,8 +55,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     ): Promise<Profile> => {
       const metaFullName =
         typeof metadata?.full_name === 'string' ? metadata.full_name : undefined;
-      const metaRole: UserRole =
-        metadata?.role === 'official' ? 'official' : 'user';
       const metaPhone =
         typeof metadata?.phone === 'string' ? metadata.phone : null;
       const metaWardArea =
@@ -76,7 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const fallbackProfile: Profile = {
             id: userId,
             full_name: metaFullName || email?.split('@')[0] || 'Civic User',
-            role: metaRole,
+            role: 'user',
             authority_id: null,
             phone: metaPhone,
             ward_area: metaWardArea,
@@ -99,7 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const fallbackProfile: Profile = {
           id: userId,
           full_name: metaFullName || email?.split('@')[0] || 'Civic User',
-          role: metaRole,
+          role: 'user',
           authority_id: null,
           phone: metaPhone,
           ward_area: metaWardArea,

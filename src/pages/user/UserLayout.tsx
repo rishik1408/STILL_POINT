@@ -101,15 +101,15 @@ export function UserLayout() {
 
         {/* Footer actions */}
         <div className="p-4 border-t border-[#E4E0D6] space-y-2">
-          <Link
-            to={profile?.role === 'official' ? '/official' : '/login?role=official&redirect=/official'}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#5E6F63] hover:text-[#26302A] hover:bg-[#E4E0D6]"
-          >
-            <Shield className="w-4 h-4 text-[#C58A66]" />
-            <span>
-              {profile?.role === 'official' ? 'Switch to Official Console' : 'Official Portal Login'}
-            </span>
-          </Link>
+          {profile?.role === 'official' && (
+            <Link
+              to="/official"
+              className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#5E6F63] hover:text-[#26302A] hover:bg-[#E4E0D6]"
+            >
+              <Shield className="w-4 h-4 text-[#C58A66]" />
+              <span>Switch to Official Console</span>
+            </Link>
+          )}
           <div className="flex items-center justify-between pt-2 border-t border-[#E4E0D6]/60">
             <Link
               to="/"

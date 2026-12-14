@@ -63,7 +63,7 @@ function RequireOfficial({ children }: { children: JSX.Element }) {
     return <Navigate to={`/login?role=official&redirect=${redirect}`} replace />;
   }
 
-  if (profile && profile.role !== 'official') {
+  if (!profile || profile.role !== 'official') {
     return (
       <div className="min-h-screen bg-[#F6F4EF] flex items-center justify-center p-6">
         <Card variant="white" className="max-w-md w-full p-8 text-center space-y-5 border-[#E4E0D6]">
@@ -75,7 +75,7 @@ function RequireOfficial({ children }: { children: JSX.Element }) {
               Municipal Official Access Required
             </h2>
             <p className="text-xs sm:text-sm text-[#5E6F63]">
-              You are currently signed in as a Public Citizen ({profile.full_name}). Please sign in with a Municipal Official account to access the Ward Command Console.
+              You are currently signed in as a Public Citizen ({profile?.full_name || 'Citizen'}). Citizens cannot access the Municipal Official Console.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2.5 pt-2">

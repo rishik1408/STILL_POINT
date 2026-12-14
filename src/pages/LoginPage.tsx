@@ -15,7 +15,7 @@ import {
   ArrowLeft,
   Phone,
   MapPin,
-  Briefcase,
+  Lock,
 } from 'lucide-react';
 import { UserRole } from '@/types';
 
@@ -46,15 +46,19 @@ export function LoginPage() {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [wardArea, setWardArea] = useState(BENGALURU_WARD_AREAS[0]);
-  const [department, setDepartment] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Sync URL role/mode params if they change
+  // Sync URL role/mode params if they change (Official never allows Sign Up)
   useEffect(() => {
-    if (roleParam === 'official') setRole('official');
-    if (modeParam === 'signup') setIsSignUp(true);
+    if (roleParam === 'official') {
+      setRole('official');
+      setIsSignUp(false);
+    } else if (modeParam === 'signup') {
+      setRole('user');
+      setIsSignUp(true);
+    }
   }, [roleParam, modeParam]);
 
   // If already authenticated and there is a valid redirect, forward immediately
@@ -86,14 +90,14 @@ export function LoginPage() {
     try {
       const supabase = createClient();
       if (isSignUp) {
+        if (role === 'official') {
+          throw new Error('Self-registration is not permitted for Municipal Official accounts.');
+        }
         if (!fullName.trim()) {
           throw new Error('Please enter your full name.');
         }
         if (!phone.trim() || phone.replace(/\D/g, '').length < 8) {
           throw new Error('Please enter a valid contact phone number.');
-        }
-        if (role === 'official' && !department.trim()) {
-          throw new Error('Please enter your municipal department or designation.');
         }
 
         const { data, error } = await supabase.auth.signUp({
@@ -102,10 +106,9 @@ export function LoginPage() {
           options: {
             data: {
               full_name: fullName.trim(),
-              role,
+              role: 'user',
               phone: phone.trim(),
               ward_area: wardArea,
-              ...(role === 'official' ? { department: department.trim() } : {}),
             },
           },
         });
@@ -113,7 +116,7 @@ export function LoginPage() {
 
         if (data.session) {
           await refreshProfile();
-          navigate(resolveDestination(role), { replace: true });
+          navigate(resolveDestination('user'), { replace: true });
           return;
         }
 
@@ -128,18 +131,24 @@ export function LoginPage() {
         });
         if (error) throw error;
 
-        // Determine actual account role from profiles table (or metadata fallback)
-        let resolvedRole: UserRole =
-          data.user?.user_metadata?.role === 'official' ? 'official' : 'user';
+        // Determine actual account role from profiles table (never trust client tab alone)
+        let resolvedRole: UserRole = 'user';
         if (data.user?.id) {
           const { data: profileRow } = await supabase
             .from('profiles')
             .select('role')
             .eq('id', data.user.id)
             .single();
-          if (profileRow?.role === 'official' || profileRow?.role === 'user') {
-            resolvedRole = profileRow.role;
+          if (profileRow?.role === 'official') {
+            resolvedRole = 'official';
           }
+        }
+
+        if (role === 'official' && resolvedRole !== 'official') {
+          await supabase.auth.signOut();
+          throw new Error(
+            'Access denied: This account is registered as a Public Citizen and cannot access the Municipal Official Console.'
+          );
         }
 
         await refreshProfile();
@@ -295,7 +304,11 @@ export function LoginPage() {
             <div className="grid grid-cols-2 gap-2 p-1 bg-[#EDE9E0] rounded-xl border border-[#E4E0D6]">
               <button
                 type="button"
-                onClick={() => setRole('user')}
+                onClick={() => {
+                  setRole('user');
+                  setErrorMsg(null);
+                  setSuccessMsg(null);
+                }}
                 className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
                   role === 'user'
                     ? 'bg-white text-[#26302A] shadow-sm'
@@ -307,7 +320,12 @@ export function LoginPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setRole('official')}
+                onClick={() => {
+                  setRole('official');
+                  setIsSignUp(false);
+                  setErrorMsg(null);
+                  setSuccessMsg(null);
+                }}
                 className={`flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all ${
                   role === 'official'
                     ? 'bg-[#26302A] text-white shadow-sm'
@@ -318,6 +336,15 @@ export function LoginPage() {
                 <span>Municipal Official</span>
               </button>
             </div>
+
+            {role === 'official' && (
+              <div className="p-3 rounded-xl bg-[#26302A]/5 border border-[#26302A]/15 text-[#26302A] text-xs flex items-start gap-2">
+                <Lock className="w-4 h-4 text-[#5E6F63] shrink-0 mt-0.5" />
+                <span>
+                  Official portal sign-up is disabled. Sign in with BBMP-issued credentials (or Demo Official above).
+                </span>
+              </div>
+            )}
 
             {errorMsg && (
               <div className="p-3 rounded-xl bg-[#A84835]/15 border border-[#A84835]/30 text-[#A84835] text-xs flex items-center gap-2">
@@ -334,7 +361,7 @@ export function LoginPage() {
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {isSignUp && (
+              {isSignUp && role === 'user' && (
                 <>
                   <div>
                     <label className="block text-xs font-semibold text-[#26302A] mb-1">
@@ -387,25 +414,6 @@ export function LoginPage() {
                       </select>
                     </div>
                   </div>
-
-                  {role === 'official' && (
-                    <div>
-                      <label className="block text-xs font-semibold text-[#26302A] mb-1">
-                        Department / Designation <span className="text-[#A84835]">*</span>
-                      </label>
-                      <div className="relative">
-                        <Briefcase className="w-3.5 h-3.5 text-[#5E6F63] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <Input
-                          type="text"
-                          required
-                          value={department}
-                          onChange={(e) => setDepartment(e.target.value)}
-                          placeholder="e.g. Executive Engineer — Road Infrastructure"
-                          className="bg-[#F6F4EF] pl-9"
-                        />
-                      </div>
-                    </div>
-                  )}
                 </>
               )}
 
@@ -450,22 +458,24 @@ export function LoginPage() {
               </Button>
             </form>
 
-            {/* Toggle between Sign In and Sign Up */}
-            <div className="text-center pt-2 border-t border-[#E4E0D6]">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsSignUp(!isSignUp);
-                  setErrorMsg(null);
-                  setSuccessMsg(null);
-                }}
-                className="text-xs text-[#5E6F63] hover:text-[#26302A] font-semibold underline underline-offset-4"
-              >
-                {isSignUp
-                  ? 'Already have an account? Sign in'
-                  : "Don't have an account? Sign up with basic info"}
-              </button>
-            </div>
+            {/* Toggle between Sign In and Sign Up (Public Citizen only) */}
+            {role === 'user' && (
+              <div className="text-center pt-2 border-t border-[#E4E0D6]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSignUp(!isSignUp);
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
+                  className="text-xs text-[#5E6F63] hover:text-[#26302A] font-semibold underline underline-offset-4"
+                >
+                  {isSignUp
+                    ? 'Already have an account? Sign in'
+                    : "Don't have an account? Sign up with basic info"}
+                </button>
+              </div>
+            )}
           </Card>
         </div>
       </div>

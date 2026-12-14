@@ -187,12 +187,14 @@ CREATE TRIGGER issues_updated_at
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
+  -- Security: self-signup always creates a 'user' (Public Citizen) profile.
+  -- Official accounts must be provisioned by an administrator via service role.
   INSERT INTO public.profiles (id, full_name, role, authority_id)
   VALUES (
     NEW.id,
     COALESCE(NULLIF(NEW.raw_user_meta_data->>'full_name', ''), NEW.email, 'Civic Citizen'),
-    COALESCE(NULLIF(NEW.raw_user_meta_data->>'role', '')::user_role, 'user'),
-    NULLIF(NEW.raw_user_meta_data->>'authority_id', '')::uuid
+    'user'::user_role,
+    NULL
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;

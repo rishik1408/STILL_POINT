@@ -18,9 +18,7 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
     { label: 'Dashboard', href: '/user' },
     { label: 'Live Map', href: '/user/map' },
     { label: 'Report Defect', href: '/user/report' },
-    { label: 'Asset Registry', href: '/user/registry' },
     { label: 'AI Auditor', href: '/user/auditor' },
-    { label: 'Ward Console', href: '/official' },
   ];
 
   return (
