@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { StillPointLogo } from '@/components/ui/StillPointLogo';
 import { Button } from '@/components/ui/shared';
-import { Download, Menu, X, Shield, MapPin, User, LogOut } from 'lucide-react';
+import { Download, Menu, X, Shield, Lock, User, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/hooks/use-auth';
 
 interface NavbarProps {
@@ -15,10 +15,10 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
   const { user, profile, isDemo, signOut } = useAuth();
 
   const navLinks = [
-    { label: 'Dashboard', href: '/user' },
-    { label: 'Live Map', href: '/user/map' },
-    { label: 'Report Defect', href: '/user/report' },
-    { label: 'AI Auditor', href: '/user/auditor' },
+    { label: 'Home', href: '/user' },
+    { label: 'Map', href: '/user/map' },
+    { label: 'Report', href: '/user/report' },
+    { label: 'Auditor', href: '/user/auditor' },
   ];
 
   return (
@@ -43,17 +43,23 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
         <div className="hidden lg:flex items-center gap-1 p-1 rounded-2xl bg-[#EDE9E0]/75 border border-[#E4E0D6] shrink-0">
           {navLinks.map((link) => {
             const isActive = location.pathname === link.href;
+            const isAuthenticated = Boolean(user || isDemo);
+            const targetHref = isAuthenticated
+              ? link.href
+              : `/login?redirect=${encodeURIComponent(link.href)}`;
             return (
               <Link
                 key={link.href}
-                to={link.href}
-                className={`px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium whitespace-nowrap transition-all ${
+                to={targetHref}
+                title={isAuthenticated ? link.label : `Sign in to access ${link.label}`}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs xl:text-sm font-medium whitespace-nowrap transition-all ${
                   isActive
                     ? 'text-[#26302A] bg-white shadow-sm font-semibold'
                     : 'text-[#5E6F63] hover:text-[#26302A] hover:bg-white/50'
                 }`}
               >
-                {link.label}
+                {!isAuthenticated && <Lock className="w-3 h-3 text-[#989E98]" />}
+                <span>{link.label}</span>
               </Link>
             );
           })}
@@ -116,16 +122,23 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="md:hidden px-6 pt-3 pb-6 border-b border-[#E4E0D6] bg-[#F6F4EF] space-y-2">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              to={link.href}
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-2.5 rounded-xl text-base font-medium text-[#26302A] hover:bg-[#E4E0D6]/60"
-            >
-              {link.label}
-            </Link>
-          ))}
+          {navLinks.map((link) => {
+            const isAuthenticated = Boolean(user || isDemo);
+            const targetHref = isAuthenticated
+              ? link.href
+              : `/login?redirect=${encodeURIComponent(link.href)}`;
+            return (
+              <Link
+                key={link.href}
+                to={targetHref}
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-base font-medium text-[#26302A] hover:bg-[#E4E0D6]/60"
+              >
+                {!isAuthenticated && <Lock className="w-3.5 h-3.5 text-[#989E98]" />}
+                <span>{link.label}</span>
+              </Link>
+            );
+          })}
           <div className="pt-4 border-t border-[#E4E0D6] flex flex-col gap-2">
             {onOpenPwaModal && (
               <Button

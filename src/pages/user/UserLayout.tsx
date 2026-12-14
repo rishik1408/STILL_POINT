@@ -115,7 +115,7 @@ export function UserLayout() {
               to="/"
               className="flex items-center gap-1.5 text-xs text-[#5E6F63] hover:text-[#26302A]"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Landing
+              <ArrowLeft className="w-3.5 h-3.5" /> Home
             </Link>
             {isAuthenticated ? (
               <button

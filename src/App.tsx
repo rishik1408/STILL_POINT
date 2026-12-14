@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, Link } from 'react
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { PWAInstallModal } from '@/components/landing/PWAInstallModal';
+import { StillPointChatbot } from '@/components/ui/StillPointChatbot';
 import { usePWAInstall } from '@/lib/hooks/use-pwa-install';
 import { AuthProvider, useAuth } from '@/lib/hooks/use-auth';
 import { Spinner, Card, Button } from '@/components/ui/shared';
@@ -136,18 +137,18 @@ export function App() {
           {/* Portal Login */}
           <Route path="/login" element={<LoginPage />} />
 
-          {/* Citizen Portal Routes */}
-          <Route path="/user" element={<UserLayout />}>
+          {/* Citizen Portal Routes (Protected by Auth Guard) */}
+          <Route
+            path="/user"
+            element={
+              <RequireAuth>
+                <UserLayout />
+              </RequireAuth>
+            }
+          >
             <Route index element={<UserDashboardPage />} />
             <Route path="map" element={<UserMapPage />} />
-            <Route
-              path="report"
-              element={
-                <RequireAuth>
-                  <ReportIssuePage />
-                </RequireAuth>
-              }
-            />
+            <Route path="report" element={<ReportIssuePage />} />
             <Route path="registry" element={<AssetRegistryPage />} />
             <Route path="auditor" element={<AIAuditorPage />} />
           </Route>
@@ -181,6 +182,9 @@ export function App() {
           onInstall={promptInstall}
           onDownloadPackage={downloadOfflinePackage}
         />
+
+        {/* STILL POINT Knowledge-Restricted Assistant */}
+        <StillPointChatbot />
       </AuthProvider>
     </BrowserRouter>
   );

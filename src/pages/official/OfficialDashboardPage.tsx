@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card, Button, SeverityBadge, StatusBadge, Spinner } from '@/components/ui/shared';
 import { AssetDetailSlideOver } from '@/components/map/AssetDetailSlideOver';
+import { MapView } from '@/components/map/MapView';
 import {
   fetchAssets,
   fetchAuthorities,
@@ -14,6 +15,7 @@ import {
   subscribeToIssuesRealtime,
 } from '@/lib/realtime-issues';
 import { Asset, Authority, Issue, DashboardStats, IssueStatus } from '@/types';
+import { MAP_DEFAULT_CENTER } from '@/lib/constants';
 import { Link } from 'react-router-dom';
 import {
   Layers,
@@ -25,6 +27,10 @@ import {
   RefreshCw,
   Mail,
   Radio,
+  Search,
+  Download,
+  Navigation,
+  Map as MapIcon,
 } from 'lucide-react';
 import { draftAuthorityNotice } from '@/lib/ai-service';
 
@@ -36,6 +42,9 @@ export function OfficialDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [zoneFilter, setZoneFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'critical' | 'breached' | 'audit'>('all');
+  const [showEmbeddedMap, setShowEmbeddedMap] = useState(true);
   const [selectedNotice, setSelectedNotice] = useState<{ subject: string; body: string } | null>(
     null
   );
@@ -148,6 +157,9 @@ export function OfficialDashboardPage() {
         setStats(computeStatsFromIssues(nextIssues, assets.length || 16));
         return nextIssues;
       });
+      setSelectedIssue((prev) =>
+        prev?.id === issueId ? { ...prev, status: newStatus, updated_at: new Date().toISOString() } : prev
+      );
     } catch (err) {
       console.error('Failed to update status:', err);
     }
@@ -161,8 +173,54 @@ export function OfficialDashboardPage() {
   const filteredIssues = issues.filter((issue) => {
     if (statusFilter !== 'all' && issue.status !== statusFilter) return false;
     if (zoneFilter !== 'all' && issue.authority_id !== zoneFilter) return false;
+    if (quickFilter === 'critical' && issue.severity < 3) return false;
+    if (
+      quickFilter === 'breached' &&
+      !(issue.status !== 'Verified Closed' && issue.sla_due_at && new Date(issue.sla_due_at) < new Date())
+    ) {
+      return false;
+    }
+    if (quickFilter === 'audit' && issue.status !== 'Repair Claimed') return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      const hay = [
+        `STP-${issue.id.slice(0, 6)}`,
+        issue.category,
+        issue.asset?.name,
+        issue.authority?.ward_name,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
+
+  const handleExportCsv = () => {
+    const header = ['Ticket ID', 'Category', 'Severity', 'Status', 'BBMP Zone', 'Asset', 'Lat', 'Lng', 'SLA Due'];
+    const rows = filteredIssues.map((i) => [
+      `STP-${i.id.slice(0, 6).toUpperCase()}`,
+      i.category,
+      `S${i.severity}`,
+      i.status,
+      i.authority?.ward_name?.split('(')[0]?.trim() || 'BBMP',
+      i.asset?.name || '',
+      i.lat ?? i.asset?.lat ?? '',
+      i.lng ?? i.asset?.lng ?? '',
+      i.sla_due_at ? new Date(i.sla_due_at).toISOString().split('T')[0] : '',
+    ]);
+    const csv = [header, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bbmp-ward-tickets-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const computedStats = stats ?? computeStatsFromIssues(issues, assets.length);
   const slaCompliancePct =
@@ -321,45 +379,139 @@ export function OfficialDashboardPage() {
         </Card>
       </div>
 
+      {/* Live Embedded Ward Dispatch Map */}
+      <Card className="p-4 sm:p-5 bg-white border-[#E4E0D6] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <MapIcon className="w-4 h-4 text-[#C58A66]" />
+            <h2 className="text-sm font-heading font-bold text-[#26302A]">
+              Live Ward Dispatch Map ({filteredIssues.length} matching pins)
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowEmbeddedMap(!showEmbeddedMap)}
+              className="text-xs font-semibold text-[#5E6F63] hover:text-[#26302A] px-2.5 py-1 rounded-lg bg-[#F6F4EF] border border-[#E4E0D6]"
+            >
+              {showEmbeddedMap ? 'Collapse Map' : 'Show Map'}
+            </button>
+            <Link to="/official/map">
+              <Button variant="stone" size="sm" className="text-xs">
+                Full Dispatch Map →
+              </Button>
+            </Link>
+          </div>
+        </div>
+
+        {showEmbeddedMap && (
+          <div className="h-[340px] rounded-xl overflow-hidden border border-[#E4E0D6]">
+            <MapView
+              issues={filteredIssues}
+              assets={assets}
+              authorities={authorities}
+              center={MAP_DEFAULT_CENTER}
+              zoom={11}
+              onSelectIssue={(issue) => {
+                setSelectedIssue(issue);
+                setIsSlideOverOpen(true);
+              }}
+              onSelectAsset={(asset) => {
+                const related = issues.find((i) => i.asset_id === asset.id) || null;
+                setSelectedIssue(related);
+                setIsSlideOverOpen(Boolean(related));
+              }}
+            />
+          </div>
+        )}
+      </Card>
+
       {/* Prioritized Ticket Queue */}
       <Card className="p-0 overflow-hidden border-[#E4E0D6]">
-        <div className="p-6 bg-[#EDE9E0] border-b border-[#E4E0D6] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 className="text-lg font-heading font-bold text-[#26302A]">
-              Prioritized Ward Ticket Intake Queue
-            </h3>
-            <p className="text-xs text-[#5E6F63] mt-0.5">
-              Ranked by intake timestamp and statutory SLA remaining countdown. Updates automatically in real time.
-            </p>
+        <div className="p-6 bg-[#EDE9E0] border-b border-[#E4E0D6] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-lg font-heading font-bold text-[#26302A]">
+                Prioritized Ward Ticket Intake Queue
+              </h3>
+              <p className="text-xs text-[#5E6F63] mt-0.5">
+                Click any ticket to inspect full evidence, get Google Maps directions, or upload an After repair photo.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportCsv}
+                className="gap-1.5 bg-[#F6F4EF] border-[#D5CFBE] text-xs"
+              >
+                <Download className="w-3.5 h-3.5 text-[#5E6F63]" />
+                <span>Export CSV</span>
+              </Button>
+              <Filter className="w-4 h-4 text-[#5E6F63] ml-1" />
+              <select
+                value={zoneFilter}
+                onChange={(e) => setZoneFilter(e.target.value)}
+                className="text-xs font-semibold bg-[#F6F4EF] border border-[#E4E0D6] px-3 py-1.5 rounded-xl text-[#26302A] focus:outline-none"
+              >
+                <option value="all">All 8 BBMP Zones</option>
+                {authorities.map((auth) => (
+                  <option key={auth.id} value={auth.id}>
+                    {auth.ward_name.split('(')[0].trim()}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="text-xs font-semibold bg-[#F6F4EF] border border-[#E4E0D6] px-3 py-1.5 rounded-xl text-[#26302A] focus:outline-none"
+              >
+                <option value="all">All Ticket Statuses</option>
+                <option value="Reported">Reported</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Repair Claimed">Repair Claimed</option>
+                <option value="Escalated">Escalated</option>
+                <option value="Verified Closed">Verified Closed</option>
+              </select>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Filter className="w-4 h-4 text-[#5E6F63]" />
-            <select
-              value={zoneFilter}
-              onChange={(e) => setZoneFilter(e.target.value)}
-              className="text-xs font-semibold bg-[#F6F4EF] border border-[#E4E0D6] px-3 py-1.5 rounded-xl text-[#26302A] focus:outline-none"
-            >
-              <option value="all">All 8 BBMP Zones</option>
-              {authorities.map((auth) => (
-                <option key={auth.id} value={auth.id}>
-                  {auth.ward_name.split('(')[0].trim()}
-                </option>
-              ))}
-            </select>
+          {/* Search + Quick Triage Pills */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-3.5 h-3.5 text-[#5E6F63] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search STP ID, road, or category..."
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-[#D5CFBE] bg-[#F6F4EF] text-[#26302A] focus:outline-none"
+              />
+            </div>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="text-xs font-semibold bg-[#F6F4EF] border border-[#E4E0D6] px-3 py-1.5 rounded-xl text-[#26302A] focus:outline-none"
-            >
-              <option value="all">All Ticket Statuses</option>
-              <option value="Reported">Reported</option>
-              <option value="In Progress">In Progress</option>
-              <option value="Repair Claimed">Repair Claimed</option>
-              <option value="Escalated">Escalated</option>
-              <option value="Verified Closed">Verified Closed</option>
-            </select>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: 'all', label: 'All Queue' },
+                { key: 'critical', label: 'Critical (S3–S4)' },
+                { key: 'breached', label: 'SLA Breached' },
+                { key: 'audit', label: 'Pending Audit' },
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setQuickFilter(pill.key as typeof quickFilter)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                    quickFilter === pill.key
+                      ? 'bg-[#26302A] text-white'
+                      : 'bg-[#F6F4EF] text-[#5E6F63] hover:text-[#26302A] border border-[#E4E0D6]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -384,25 +536,32 @@ export function OfficialDashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E0D6] bg-white">
-                {filteredIssues.map((issue) => (
-                  <tr key={issue.id} className="hover:bg-[#F6F4EF]/50 transition-colors">
+                {filteredIssues.map((issue) => {
+                  const targetLat = issue.lat ?? issue.asset?.lat;
+                  const targetLng = issue.lng ?? issue.asset?.lng;
+                  const mapsUrl =
+                    typeof targetLat === 'number' && typeof targetLng === 'number'
+                      ? `https://www.google.com/maps/dir/?api=1&destination=${targetLat},${targetLng}&travelmode=driving`
+                      : null;
+
+                  return (
+                  <tr
+                    key={issue.id}
+                    onClick={() => {
+                      setSelectedIssue(issue);
+                      setIsSlideOverOpen(true);
+                    }}
+                    className="hover:bg-[#F6F4EF]/70 transition-colors cursor-pointer"
+                  >
                     <td className="py-4 px-6">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedIssue(issue);
-                          setIsSlideOverOpen(true);
-                        }}
-                        className="text-left group cursor-pointer"
-                        title="Inspect ticket photos and chronological audit trail"
-                      >
+                      <div className="text-left group">
                         <div className="font-mono text-xs font-bold text-[#5E6F63] group-hover:underline">
                           STP-{issue.id.slice(0, 6).toUpperCase()}
                         </div>
                         <div className="font-semibold text-sm text-[#26302A] line-clamp-1 group-hover:text-[#5E6F63]">
                           {issue.asset?.name || 'Arterial Corridor'}
                         </div>
-                      </button>
+                      </div>
                     </td>
                     <td className="py-4 px-6 text-xs text-[#5E6F63] font-medium">
                       {issue.authority?.ward_name?.split('(')[0]?.trim() || 'BBMP Bengaluru'}
@@ -425,8 +584,20 @@ export function OfficialDashboardPage() {
                         '14 Days'
                       )}
                     </td>
-                    <td className="py-4 px-6 text-right">
+                    <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-2">
+                        {mapsUrl && (
+                          <a
+                            href={mapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Get Google Maps Directions"
+                            className="p-1.5 rounded-lg border border-[#E4E0D6] text-[#5E6F63] hover:text-[#26302A] hover:bg-[#EDE9E0]"
+                          >
+                            <Navigation className="w-3.5 h-3.5 text-[#C58A66]" />
+                          </a>
+                        )}
+
                         <button
                           onClick={() => handleDraftNotice(issue)}
                           title="Generate Formal SLA Notice"
@@ -454,7 +625,8 @@ export function OfficialDashboardPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -508,6 +680,8 @@ export function OfficialDashboardPage() {
         onClose={() => setIsSlideOverOpen(false)}
         issue={selectedIssue}
         asset={selectedIssue?.asset || null}
+        mode="official"
+        onStatusChange={handleStatusChange}
       />
     </div>
   );

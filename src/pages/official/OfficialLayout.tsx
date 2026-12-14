@@ -1,6 +1,6 @@
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { StillPointBrand } from '@/components/ui/StillPointLogo';
-import { Shield, LayoutDashboard, Map, ArrowLeft, LogOut, User } from 'lucide-react';
+import { Shield, LayoutDashboard, Map, ArrowLeft, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/hooks/use-auth';
 
 export function OfficialLayout() {
@@ -68,20 +68,13 @@ export function OfficialLayout() {
         </nav>
 
         {/* Footer actions */}
-        <div className="p-4 border-t border-[#3D4B41] space-y-2">
-          <Link
-            to="/user"
-            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-[#A3AD9C] hover:text-[#F6F4EF] hover:bg-[#3D4B41]"
-          >
-            <User className="w-4 h-4 text-[#C58A66]" />
-            <span>Switch to Citizen Portal</span>
-          </Link>
-          <div className="flex items-center justify-between pt-2 border-t border-[#3D4B41]/60">
+        <div className="p-4 border-t border-[#3D4B41]">
+          <div className="flex items-center justify-between">
             <Link
               to="/"
               className="flex items-center gap-1.5 text-xs text-[#A3AD9C] hover:text-[#F6F4EF]"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> Landing
+              <ArrowLeft className="w-3.5 h-3.5" /> Home
             </Link>
             <button
               onClick={signOut}

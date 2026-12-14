@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { StillPointLogo } from '@/components/ui/StillPointLogo';
 import { TechText } from '@/components/reactbits/TechText';
 import { MagicRings } from '@/components/reactbits/MagicRings';
+import { CountUp } from '@/components/reactbits/CountUp';
 import { PipelineStageVisual } from '@/components/landing/PipelineStageVisual';
 import { Button, Card } from '@/components/ui/shared';
 import {
@@ -102,10 +103,10 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
   ];
 
   const stats = [
-    { value: '847+', label: 'Monitored Assets', sub: 'Across Bengaluru corridors', accent: 'text-[#26302A]' },
-    { value: '8 Zones', label: 'BBMP Spatial Polygons', sub: 'Non-overlapping PostGIS', accent: 'text-[#C58A66]' },
-    { value: '16', label: 'Flagship Landmarks', sub: 'Bus stops & skywalks', accent: 'text-[#5E6F63]' },
-    { value: '100%', label: 'Closed-Loop Audits', sub: 'Before & After AI rigor', accent: 'text-[#26302A]' },
+    { to: 847, suffix: '+', duration: 1.6, label: 'Monitored Assets', sub: 'Across Bengaluru corridors', accent: 'text-[#26302A]' },
+    { to: 8, suffix: ' Zones', duration: 1.1, label: 'BBMP Spatial Polygons', sub: 'Non-overlapping PostGIS', accent: 'text-[#C58A66]' },
+    { to: 16, suffix: '', duration: 1.2, label: 'Flagship Landmarks', sub: 'Bus stops & skywalks', accent: 'text-[#5E6F63]' },
+    { to: 100, suffix: '%', duration: 1.5, label: 'Closed-Loop Audits', sub: 'Before & After AI rigor', accent: 'text-[#26302A]' },
   ];
 
   const assetChips = [
@@ -260,7 +261,8 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
                 <Activity className="w-3.5 h-3.5 text-[#C58A66]" />
               </div>
               <div className={`text-3xl sm:text-4xl font-heading font-extrabold tracking-tight ${stat.accent}`}>
-                {stat.value}
+                <CountUp to={stat.to} duration={stat.duration} />
+                {stat.suffix}
               </div>
               <p className="text-xs text-[#69786E] mt-1">{stat.sub}</p>
             </Card>
@@ -498,8 +500,8 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
       {/* ==================== CALL TO ACTION BANNER ==================== */}
       <section className="max-w-5xl mx-auto px-6">
         <div className="relative overflow-hidden bg-[#EDE9E0] p-10 sm:p-14 rounded-3xl border border-[#D5CFBE] text-center space-y-6 shadow-sm">
-          <div className="inline-flex items-center justify-center p-4 rounded-2xl bg-white border border-[#E4E0D6] shadow-sm">
-            <StillPointLogo variant="mark" size={48} />
+          <div className="inline-flex items-center justify-center">
+            <StillPointLogo variant="mark" size={56} />
           </div>
           <h2 className="text-3xl sm:text-4xl font-heading font-extrabold text-[#26302A]">
             Ready to Monitor Your Municipal Ward?

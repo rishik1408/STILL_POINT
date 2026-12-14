@@ -503,6 +503,75 @@ app.post('/api/ai/audit', async (req, res) => {
   }
 });
 
+// ==================== CHATBOT ENDPOINT ====================
+const GEMINI_CHAT_MODEL = 'gemini-2.5-flash';
+const STILL_POINT_CHAT_SYSTEM_PROMPT = `You are the STILL POINT Assistant, the built-in guide for STILL POINT (Public Infrastructure Asset Monitoring System / PIAMS) for Bengaluru (BBMP).
+
+STRICT KNOWLEDGE BOUNDARY:
+- You MUST ONLY answer questions about STILL POINT (Citizen Portal, Official Command Console, 3-step defect reporting, auth & sign-up rules, 8 BBMP zones, defect categories, SLAs, Google Maps directions, CSV export, and Before/After AI Repair Audit).
+- If asked about anything outside STILL POINT, politely decline in 1-2 sentences and offer to help with STILL POINT workflows.
+
+RESPONSE FORMATTING RULES:
+- Start with a short bold title or 1-line summary.
+- Use numbered steps (1., 2., 3.) for workflows and bullet points (-) for lists.
+- Highlight UI buttons/terms in **bold** and routes/IDs in backticks.`;
+
+app.post('/api/ai/chat', async (req, res) => {
+  try {
+    const geminiKey = getGeminiKey() || (process.env.VITE_CHATBOT_API_KEY || '').trim();
+    if (!geminiKey) {
+      return res.status(500).json({ error: 'GEMINI_API_KEY not configured on Render server' });
+    }
+
+    const { message, history = [], role = 'user' } = req.body || {};
+    if (!message || typeof message !== 'string') {
+      return res.status(400).json({ error: 'Message is required' });
+    }
+
+    const contents = [
+      ...history.slice(-8).map((m) => ({
+        role: m.sender === 'user' ? 'user' : 'model',
+        parts: [{ text: String(m.text || '') }],
+      })),
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `[Current Portal Role: ${role === 'official' ? 'Municipal Official' : 'Citizen / Visitor'}]\n${message}`,
+          },
+        ],
+      },
+    ];
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_CHAT_MODEL}:generateContent?key=${encodeURIComponent(
+      geminiKey
+    )}`;
+    const geminiRes = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: STILL_POINT_CHAT_SYSTEM_PROMPT }] },
+        contents,
+        generationConfig: { temperature: 0.2, maxOutputTokens: 450 },
+      }),
+    });
+
+    if (!geminiRes.ok) {
+      const errText = await geminiRes.text();
+      return res.status(geminiRes.status).json({ error: errText });
+    }
+
+    const data = await geminiRes.json();
+    const reply =
+      data?.candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n').trim() ||
+      'I can help guide you through STILL POINT’s Citizen Portal and Official Command Console.';
+
+    return res.json({ reply });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Chat request failed' });
+  }
+});
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`STILL POINT API Server running on port ${PORT}`);
   console.log(`Health check ready at: http://0.0.0.0:${PORT}/health`);

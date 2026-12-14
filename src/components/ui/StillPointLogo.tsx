@@ -60,8 +60,8 @@ export function StillPointLogo({
       <img
         src={resolvePublicUrl(imageSrc)}
         alt="STILL POINT"
-        style={{ height: `${pixelHeight}px`, width: 'auto' }}
-        className={`object-contain shrink-0 transition-opacity duration-200 ${imageClassName}`}
+        style={{ height: `${pixelHeight}px`, width: 'auto', maxWidth: '100%' }}
+        className={`block object-contain shrink-0 transition-opacity duration-200 ${imageClassName}`}
         loading="eager"
       />
       {subtitle && (
@@ -95,14 +95,7 @@ export function StillPointBrand({
 }: StillPointBrandProps) {
   return (
     <div className={`inline-flex items-center gap-3 ${className}`}>
-      <div
-        className={`rounded-xl border flex items-center justify-center shrink-0 shadow-sm ${
-          inverted
-            ? 'bg-[#34423A] border-[#4D5E52]'
-            : 'bg-white border-[#E4E0D6]'
-        }`}
-        style={{ width: `${markSize + 14}px`, height: `${markSize + 14}px` }}
-      >
+      <div className="flex items-center justify-center shrink-0">
         <StillPointLogo variant="mark" inverted={inverted} size={markSize} />
       </div>
       <div className="min-w-0 flex flex-col">
