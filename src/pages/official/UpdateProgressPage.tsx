@@ -152,7 +152,7 @@ export function UpdateProgressPage() {
       }
 
       if (mediaUrl) {
-        await addIssueMedia(issue.id, mediaUrl, 'after');
+        await addIssueMedia(issue.id, mediaUrl, 'after', issue);
       }
 
       const newStatus =
@@ -171,7 +171,9 @@ export function UpdateProgressPage() {
         newStatus,
         `Official repair logged: ${workNotes || 'Restoration verified with photo evidence.'}${invalidTag}${overrideTag}`,
         dbVerdict,
-        auditResult?.confidence ?? null
+        auditResult?.confidence ?? null,
+        null,
+        issue
       );
       navigate('/official');
     } catch (err) {

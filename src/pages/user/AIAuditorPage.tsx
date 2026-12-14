@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Card, Button, Badge, Spinner } from '@/components/ui/shared';
 import { fetchIssues } from '@/lib/data-service';
 import { auditRepairPair } from '@/lib/ai-service';
+import { applyRealtimeIssueEvent, subscribeToIssuesRealtime } from '@/lib/realtime-issues';
 import { imageUrlToCompressedBase64, resolvePublicUrl } from '@/lib/utils';
 import { Issue, AIAuditResult } from '@/types';
-import { CheckCircle2, AlertTriangle, XCircle, Sparkles, ShieldCheck, ArrowRight } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle, Sparkles, Lock, Clock, RefreshCw } from 'lucide-react';
 
 export function AIAuditorPage() {
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -13,36 +14,81 @@ export function AIAuditorPage() {
   const [auditing, setAuditing] = useState(false);
   const [auditResult, setAuditResult] = useState<AIAuditResult | null>(null);
 
-  useEffect(() => {
-    async function load() {
-      setLoading(true);
-      try {
-        const data = await fetchIssues();
-        setIssues(data);
-        if (data.length > 0) {
-          // Select an issue with claimed or verified repairs
-          const claimed = data.find((i) => i.status === 'Repair Claimed' || i.status === 'Verified Closed') || data[0];
-          setSelectedIssue(claimed);
-        }
-      } catch (err) {
-        console.error('Failed to load issues for audit:', err);
-      } finally {
-        setLoading(false);
+  const loadIssues = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await fetchIssues();
+      const sorted = [...data].sort((a, b) => {
+        const aHasAfter = a.media?.some((m) => m.stage === 'after' && m.file_url) ? 1 : 0;
+        const bHasAfter = b.media?.some((m) => m.stage === 'after' && m.file_url) ? 1 : 0;
+        return bHasAfter - aHasAfter;
+      });
+      setIssues(sorted);
+      if (sorted.length > 0) {
+        setSelectedIssue((prev) => {
+          if (prev) {
+            return sorted.find((i) => i.id === prev.id) || sorted[0];
+          }
+          return (
+            sorted.find((i) => i.media?.some((m) => m.stage === 'after' && m.file_url)) ||
+            sorted.find((i) => i.status === 'Repair Claimed' || i.status === 'Verified Closed') ||
+            sorted[0]
+          );
+        });
       }
+    } catch (err) {
+      console.error('Failed to load issues for audit:', err);
+    } finally {
+      setLoading(false);
     }
-    load();
   }, []);
+
+  useEffect(() => {
+    loadIssues();
+
+    const unsubscribe = subscribeToIssuesRealtime({
+      channelName: 'citizen-ai-auditor-live',
+      onPayload: (payload) => {
+        setIssues((prev) => applyRealtimeIssueEvent(prev, payload).nextIssues);
+      },
+      onChildRecordInsert: () => {
+        loadIssues();
+      },
+      onEnrichedIssue: (fullIssue) => {
+        setIssues((prev) => {
+          const exists = prev.some((item) => item.id === fullIssue.id);
+          return exists
+            ? prev.map((item) => (item.id === fullIssue.id ? fullIssue : item))
+            : [fullIssue, ...prev];
+        });
+        setSelectedIssue((prev) => (prev?.id === fullIssue.id ? fullIssue : prev));
+      },
+    });
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === 'still_point_custom_issues_v2') {
+        loadIssues();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [loadIssues]);
 
   const handleRunAudit = async () => {
     if (!selectedIssue) return;
+    const afterMedia = selectedIssue.media?.find((m) => m.stage === 'after');
+    if (!afterMedia?.file_url) return;
+
     setAuditing(true);
     try {
       const beforeUrl =
         selectedIssue.media?.find((m) => m.stage === 'before')?.file_url ||
         '/images/bengaluru/bengaluru-sidewalk-footpath.jpg';
-      const afterUrl =
-        selectedIssue.media?.find((m) => m.stage === 'after')?.file_url ||
-        '/images/bengaluru/mg-road-metro-repaired.jpg';
+      const afterUrl = afterMedia.file_url;
 
       const beforePayload =
         (beforeUrl.startsWith('/') ? await imageUrlToCompressedBase64(beforeUrl) : null) ||
@@ -64,9 +110,8 @@ export function AIAuditorPage() {
     selectedIssue?.media?.find((m) => m.stage === 'before')?.file_url ||
     '/images/bengaluru/bengaluru-sidewalk-footpath.jpg';
 
-  const afterPhoto =
-    selectedIssue?.media?.find((m) => m.stage === 'after')?.file_url ||
-    '/images/bengaluru/mg-road-metro-repaired.jpg';
+  const afterPhoto = selectedIssue?.media?.find((m) => m.stage === 'after')?.file_url || null;
+  const hasAfterPhoto = Boolean(afterPhoto);
 
   return (
     <div className="space-y-6">
@@ -80,6 +125,16 @@ export function AIAuditorPage() {
             Paired before-and-after photographic verification ensuring contractors fulfill municipal repair standards.
           </p>
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={loadIssues}
+          loading={loading}
+          className="gap-1.5 bg-[#F6F4EF] border-[#D5CFBE] self-start sm:self-auto"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Sync Live</span>
+        </Button>
       </div>
 
       {loading ? (
@@ -92,7 +147,9 @@ export function AIAuditorPage() {
               Select Repair Claim to Audit
             </h3>
             <div className="space-y-2">
-              {issues.map((issue) => (
+              {issues.map((issue) => {
+                const issueHasAfter = Boolean(issue.media?.some((m) => m.stage === 'after' && m.file_url));
+                return (
                 <div
                   key={issue.id}
                   onClick={() => {
@@ -119,8 +176,20 @@ export function AIAuditorPage() {
                   <p className="text-xs text-[#5E6F63] line-clamp-2 mt-1">
                     {issue.human_final_json?.description || issue.ai_raw_json?.description || 'Structural repair claim submitted.'}
                   </p>
+                  <div className="mt-2 pt-2 border-t border-[#E4E0D6]/70 flex items-center gap-1.5 text-[11px] font-semibold">
+                    {issueHasAfter ? (
+                      <span className="text-[#15803D] inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> After Photo Uploaded
+                      </span>
+                    ) : (
+                      <span className="text-[#A84835] inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" /> Awaiting Official After Photo
+                      </span>
+                    )}
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -139,12 +208,17 @@ export function AIAuditorPage() {
                 <Button
                   variant="clay"
                   size="sm"
+                  disabled={!hasAfterPhoto}
                   loading={auditing}
                   onClick={handleRunAudit}
                   className="gap-2"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>Execute AI Audit</span>
+                  {hasAfterPhoto ? (
+                    <Sparkles className="w-4 h-4" />
+                  ) : (
+                    <Lock className="w-4 h-4" />
+                  )}
+                  <span>{hasAfterPhoto ? 'Execute AI Audit' : 'Awaiting After Photo'}</span>
                 </Button>
               </div>
 
@@ -166,18 +240,57 @@ export function AIAuditorPage() {
 
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#26302A]">2. After Repair (Contractor Proof)</span>
-                    <span className="text-[#15803D] font-semibold">Restored</span>
+                    <span className="font-bold text-[#26302A]">2. After Repair (Official Proof)</span>
+                    {hasAfterPhoto ? (
+                      <span className="text-[#15803D] font-semibold">Uploaded</span>
+                    ) : (
+                      <span className="text-[#A84835] font-semibold">Pending Official Proof</span>
+                    )}
                   </div>
-                  <div className="h-64 rounded-xl overflow-hidden border border-[#E4E0D6] bg-black/5">
-                    <img
-                      src={resolvePublicUrl(afterPhoto)}
-                      alt="After Repair"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
+                  {hasAfterPhoto && afterPhoto ? (
+                    <div className="h-64 rounded-xl overflow-hidden border border-[#E4E0D6] bg-black/5">
+                      <img
+                        src={resolvePublicUrl(afterPhoto)}
+                        alt="After Repair"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ) : (
+                    <div className="h-64 rounded-xl border-2 border-dashed border-[#D5CFBE] bg-[#F6F4EF] flex flex-col items-center justify-center p-6 text-center space-y-2">
+                      <div className="w-11 h-11 rounded-2xl bg-white border border-[#E4E0D6] flex items-center justify-center text-[#A84835]">
+                        <Lock className="w-5 h-5" />
+                      </div>
+                      <p className="text-xs font-bold text-[#26302A]">
+                        AI Verification Locked
+                      </p>
+                      <p className="text-[11px] text-[#5E6F63] max-w-xs leading-relaxed">
+                        No &ldquo;After&rdquo; repair photo has been uploaded by the BBMP ward official yet. AI Audit unlocks once official repair proof is submitted.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {/* Saved Official Closure Audit (if already verified by Official) */}
+              {!auditResult && (() => {
+                const latestAudit = selectedIssue?.status_updates?.find((u) => u.audit_verdict);
+                if (!latestAudit) return null;
+                return (
+                  <div className="p-5 rounded-2xl bg-[#EDE9E0] border border-[#E4E0D6] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#5E6F63]">
+                        Official Closure AI Audit
+                      </span>
+                      <span className="text-xs font-mono font-bold text-[#15803D]">
+                        {latestAudit.audit_verdict} ({((latestAudit.audit_confidence || 0.95) * 100).toFixed(0)}% Rigor)
+                      </span>
+                    </div>
+                    {latestAudit.notes && (
+                      <p className="text-xs text-[#26302A] leading-relaxed">{latestAudit.notes}</p>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Audit Result Display */}
               {auditResult && (

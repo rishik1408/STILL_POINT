@@ -72,6 +72,12 @@ export default async function handler(req, res) {
 
   try {
     const { beforeUrl = '', afterUrl = '', defectCategory = 'Pothole' } = req.body || {};
+    if (!afterUrl || !String(afterUrl).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: "Official 'After' repair photo is required before running AI audit verification.",
+      });
+    }
     const groqKey = (process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY || '').trim();
     const geminiKey = (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '').trim();
 

@@ -532,7 +532,8 @@ export async function fetchAuthorities(): Promise<Authority[]> {
 
 function updateLocalIssueRecord(
   issueId: string,
-  updater: (issue: Issue) => Issue
+  updater: (issue: Issue) => Issue,
+  fallbackIssue?: Issue
 ): Issue | null {
   const customIssues = getStoredCustomIssues();
   const existingCustom = customIssues.find((i) => i.id === issueId);
@@ -545,6 +546,12 @@ function updateLocalIssueRecord(
   const mockMatch = MOCK_ISSUES.find((i) => i.id === issueId);
   if (mockMatch) {
     const updated = updater(mockMatch);
+    saveStoredCustomIssue(updated);
+    return updated;
+  }
+
+  if (fallbackIssue) {
+    const updated = updater(fallbackIssue);
     saveStoredCustomIssue(updated);
     return updated;
   }
@@ -562,30 +569,35 @@ export async function updateIssueStatus(
   notes?: string | null,
   verdict?: AuditVerdict | null,
   confidence?: number | null,
-  updatedBy?: string | null
+  updatedBy?: string | null,
+  fallbackIssue?: Issue
 ): Promise<{ success: boolean; issue?: Issue; error?: string }> {
   const nowIso = new Date().toISOString();
   const applyLocalStatusUpdate = (base?: Issue) =>
-    updateLocalIssueRecord(id, (issue) => {
-      const target = base || issue;
-      const newUpdate: StatusUpdate = {
-        id: `su-${Date.now()}`,
-        issue_id: id,
-        prev_status: target.status,
-        new_status: newStatus,
-        audit_verdict: verdict || null,
-        audit_confidence: typeof confidence === 'number' ? confidence : null,
-        notes: notes || null,
-        updated_by: updatedBy || null,
-        created_at: nowIso,
-      };
-      return {
-        ...target,
-        status: newStatus,
-        updated_at: nowIso,
-        status_updates: [newUpdate, ...(target.status_updates || [])],
-      };
-    });
+    updateLocalIssueRecord(
+      id,
+      (issue) => {
+        const target = base || issue;
+        const newUpdate: StatusUpdate = {
+          id: `su-${Date.now()}`,
+          issue_id: id,
+          prev_status: target.status,
+          new_status: newStatus,
+          audit_verdict: verdict || null,
+          audit_confidence: typeof confidence === 'number' ? confidence : null,
+          notes: notes || null,
+          updated_by: updatedBy || null,
+          created_at: nowIso,
+        };
+        return {
+          ...target,
+          status: newStatus,
+          updated_at: nowIso,
+          status_updates: [newUpdate, ...(target.status_updates || [])],
+        };
+      },
+      fallbackIssue
+    );
 
   try {
     const supabase = createClient();
@@ -773,24 +785,29 @@ export async function uploadMediaFile(file: File, folder = 'issues'): Promise<st
 export async function addIssueMedia(
   issueId: string,
   fileUrl: string,
-  stage: MediaStage
+  stage: MediaStage,
+  fallbackIssue?: Issue
 ): Promise<{ success: boolean; error?: string }> {
   const nowIso = new Date().toISOString();
-  updateLocalIssueRecord(issueId, (issue) => ({
-    ...issue,
-    media: [
-      ...(issue.media || []),
-      {
-        id: `m-${Date.now()}`,
-        issue_id: issueId,
-        file_url: fileUrl,
-        stage,
-        captured_at: nowIso,
-        exif_geom: null,
-        created_at: nowIso,
-      },
-    ],
-  }));
+  updateLocalIssueRecord(
+    issueId,
+    (issue) => ({
+      ...issue,
+      media: [
+        ...(issue.media || []),
+        {
+          id: `m-${Date.now()}`,
+          issue_id: issueId,
+          file_url: fileUrl,
+          stage,
+          captured_at: nowIso,
+          exif_geom: null,
+          created_at: nowIso,
+        },
+      ],
+    }),
+    fallbackIssue
+  );
 
   try {
     const supabase = createClient();
