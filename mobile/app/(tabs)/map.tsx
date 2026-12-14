@@ -42,6 +42,10 @@ import {
   type UserGeoCoords,
 } from '@/lib/proximity-service';
 import {
+  isAllowedWebViewUrl,
+  sanitizeForInlineScriptJson,
+} from '@/lib/security';
+import {
   COLORS,
   FONT_FAMILIES,
   FONT_SIZES,
@@ -170,7 +174,7 @@ export default function CitizenMapScreen() {
   useEffect(() => {
     if (!mapReady || !webViewRef.current) return;
     const payload = serializeMapData(filteredAssets, filteredIssues, authorities);
-    const script = `window.updateStillPointMap && window.updateStillPointMap(${JSON.stringify(payload)}); true;`;
+    const script = `window.updateStillPointMap && window.updateStillPointMap(${sanitizeForInlineScriptJson(payload)}); true;`;
     webViewRef.current.injectJavaScript(script);
   }, [mapReady, filteredAssets, filteredIssues, authorities]);
 
@@ -309,39 +313,7 @@ export default function CitizenMapScreen() {
           >
             {SEVERITY_PILLS.map((p) => {
               const active = selectedSeverity === p.key;
-              const handleCenterOnUser = () => {
-    if (!mapReady || !webViewRef.current || !userCoords) return;
-    const script = `window.centerOnUser && window.centerOnUser(${userCoords.lat}, ${userCoords.lng}); true;`;
-    webViewRef.current.injectJavaScript(script);
-  };
-
-  const selectedLat = selectedIssue?.lat ?? selectedAsset?.lat;
-  const selectedLng = selectedIssue?.lng ?? selectedAsset?.lng;
-  const selectedIssueDistance = useMemo(() => {
-    if (
-      !userCoords ||
-      typeof selectedLat !== 'number' ||
-      typeof selectedLng !== 'number'
-    ) {
-      return null;
-    }
-    return calculateHaversineMeters(
-      userCoords.lat,
-      userCoords.lng,
-      selectedLat,
-      selectedLng
-    );
-  }, [userCoords, selectedLat, selectedLng]);
-
-  const canUpdateSelectedDefect = Boolean(
-    selectedIssue &&
-      selectedIssue.status !== 'Verified Closed' &&
-      ((selectedIssueDistance !== null &&
-        selectedIssueDistance <= PROXIMITY_RADIUS_METERS) ||
-        returnedFromNavIssueId === selectedIssue.id)
-  );
-
-  return (
+              return (
                 <Pressable
                   key={p.key}
                   onPress={() => setSelectedSeverity(p.key)}
@@ -356,39 +328,7 @@ export default function CitizenMapScreen() {
             <View style={styles.pillDivider} />
             {ASSET_TYPE_PILLS.map((p) => {
               const active = selectedAssetType === p.key;
-              const handleCenterOnUser = () => {
-    if (!mapReady || !webViewRef.current || !userCoords) return;
-    const script = `window.centerOnUser && window.centerOnUser(${userCoords.lat}, ${userCoords.lng}); true;`;
-    webViewRef.current.injectJavaScript(script);
-  };
-
-  const selectedLat = selectedIssue?.lat ?? selectedAsset?.lat;
-  const selectedLng = selectedIssue?.lng ?? selectedAsset?.lng;
-  const selectedIssueDistance = useMemo(() => {
-    if (
-      !userCoords ||
-      typeof selectedLat !== 'number' ||
-      typeof selectedLng !== 'number'
-    ) {
-      return null;
-    }
-    return calculateHaversineMeters(
-      userCoords.lat,
-      userCoords.lng,
-      selectedLat,
-      selectedLng
-    );
-  }, [userCoords, selectedLat, selectedLng]);
-
-  const canUpdateSelectedDefect = Boolean(
-    selectedIssue &&
-      selectedIssue.status !== 'Verified Closed' &&
-      ((selectedIssueDistance !== null &&
-        selectedIssueDistance <= PROXIMITY_RADIUS_METERS) ||
-        returnedFromNavIssueId === selectedIssue.id)
-  );
-
-  return (
+              return (
                 <Pressable
                   key={p.key}
                   onPress={() =>
@@ -415,7 +355,10 @@ export default function CitizenMapScreen() {
       <View style={styles.mapContainer}>
         <WebView<Record<string, unknown>>
           ref={webViewRef}
-          originWhitelist={['*']}
+          originWhitelist={['about:blank', 'data:*', 'https://*']}
+          onShouldStartLoadWithRequest={(req) =>
+            isAllowedWebViewUrl(req.url, 'map')
+          }
           source={{ html: mapHtml }}
           onMessage={handleWebViewMessage}
           javaScriptEnabled

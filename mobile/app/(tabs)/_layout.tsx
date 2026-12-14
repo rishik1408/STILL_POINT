@@ -1,6 +1,8 @@
 // ============================================================
-// STILL POINT Citizen 4-Tab Bottom Navigation Layout
-// Strictly Citizen-only tabs (Officials Portal remains web-only)
+// STILL POINT Mobile Citizen 4-Tab Bottom Navigation Layout
+// Matches website UserLayout Stone & Sage mobile chrome (#EDE9E0),
+// Plus Jakarta Sans / Inter typography, and clean white Eye emblem.
+// Strictly Citizen-only tabs (Officials Portal remains web-only).
 // ============================================================
 
 import React from 'react';
@@ -8,8 +10,8 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  CheckCheck,
-  FolderKanban,
+  CheckSquare,
+  Layers,
   LogOut,
   Map as MapIcon,
   PlusCircle,
@@ -22,7 +24,7 @@ import {
   FONT_SIZES,
   FONT_WEIGHTS,
   RADII,
-} from '@/theme/tokens';
+} from '@/lib/theme';
 
 function CitizenTopBar() {
   const { signOut } = useAuth();
@@ -50,7 +52,7 @@ function CitizenTopBar() {
   return (
     <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) + 4 }]}>
       <View style={styles.brandRow}>
-        <StillPointLogo size="sm" variant="portal" color={COLORS.bark} irisColor={COLORS.clay} />
+        <StillPointLogo size={32} variant="card" color={COLORS.moss} irisColor={COLORS.clay} />
         <Text style={styles.brandTitle}>STILL POINT</Text>
       </View>
 
@@ -75,17 +77,17 @@ export default function CitizenTabsLayout() {
         tabBarActiveTintColor: COLORS.clay,
         tabBarInactiveTintColor: COLORS.moss,
         tabBarStyle: {
-          backgroundColor: COLORS.stone,
+          backgroundColor: COLORS.chrome,
           borderTopColor: COLORS.linen,
           borderTopWidth: 1,
-          height: 58 + Math.max(insets.bottom, 6),
-          paddingTop: 6,
+          height: 60 + Math.max(insets.bottom, 6),
+          paddingTop: 7,
           paddingBottom: Math.max(insets.bottom, 8),
           elevation: 4,
         },
         tabBarLabelStyle: {
-          fontFamily: FONT_FAMILIES.sans,
-          fontSize: 11,
+          fontFamily: FONT_FAMILIES.sansSemiBold,
+          fontSize: 10,
           fontWeight: FONT_WEIGHTS.semibold,
           marginTop: 2,
         },
@@ -109,14 +111,14 @@ export default function CitizenTabsLayout() {
         name="registry"
         options={{
           title: 'Assets',
-          tabBarIcon: ({ color, size }) => <FolderKanban size={size - 2} color={color} />,
+          tabBarIcon: ({ color, size }) => <Layers size={size - 2} color={color} />,
         }}
       />
       <Tabs.Screen
         name="auditor"
         options={{
           title: 'Audit',
-          tabBarIcon: ({ color, size }) => <CheckCheck size={size - 2} color={color} />,
+          tabBarIcon: ({ color, size }) => <CheckSquare size={size - 2} color={color} />,
         }}
       />
     </Tabs>
@@ -125,7 +127,7 @@ export default function CitizenTabsLayout() {
 
 const styles = StyleSheet.create({
   topBar: {
-    backgroundColor: COLORS.stone,
+    backgroundColor: COLORS.chrome,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.linen,
     paddingHorizontal: 16,
@@ -140,17 +142,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   brandTitle: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.bold,
+    fontFamily: FONT_FAMILIES.headingExtraBold,
+    fontSize: FONT_SIZES.md,
+    fontWeight: FONT_WEIGHTS.extrabold,
     color: COLORS.bark,
-    letterSpacing: 2.2,
+    letterSpacing: -0.3,
   },
   signOutBtn: {
     width: 34,
     height: 34,
-    borderRadius: RADII.full,
-    backgroundColor: COLORS.card,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.linen,
     alignItems: 'center',

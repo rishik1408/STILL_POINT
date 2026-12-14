@@ -49,7 +49,7 @@ import {
   FONT_WEIGHTS,
   RADII,
   SPACING,
-} from '@/theme/tokens';
+} from '@/lib/theme';
 import { AIAuditResult, Issue } from '@/types';
 
 export default function AuditorScreen() {
@@ -428,22 +428,24 @@ const styles = StyleSheet.create({
   },
   segmentWrap: {
     flexDirection: 'row',
-    backgroundColor: COLORS.linen,
-    borderRadius: RADII.lg,
+    backgroundColor: COLORS.chrome,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    borderRadius: RADII.md,
     padding: 3,
     gap: 4,
   },
   segmentBtn: {
     flex: 1,
     paddingVertical: 9,
-    borderRadius: RADII.md,
+    borderRadius: RADII.sm,
     alignItems: 'center',
   },
   segmentBtnActive: {
     backgroundColor: COLORS.bark,
   },
   segmentText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
@@ -468,7 +470,7 @@ const styles = StyleSheet.create({
   },
   issueTitle: {
     flex: 1,
-    fontFamily: FONT_FAMILIES.serif,
+    fontFamily: FONT_FAMILIES.heading,
     fontSize: FONT_SIZES.base,
     fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,

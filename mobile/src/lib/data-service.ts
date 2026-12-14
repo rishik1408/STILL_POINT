@@ -15,6 +15,10 @@ import {
   isPointInZonePolygon,
   resolveBBMPZone,
 } from '@/lib/bbmp-zones';
+import {
+  sanitizeDeepLinkIssueId,
+  validateRasterImageUpload,
+} from '@/lib/security';
 import { getSupabaseClient } from '@/lib/supabase';
 import { geoToLatLng } from '@/lib/utils';
 import {
@@ -305,12 +309,17 @@ export async function fetchIssues(filter?: IssueFilter): Promise<Issue[]> {
 }
 
 export async function fetchIssueById(id: string): Promise<Issue | null> {
+  const cleanId = sanitizeDeepLinkIssueId(id);
+  if (!cleanId) {
+    return null;
+  }
+
   try {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('issues')
       .select('*, assets(*, authorities(*)), authorities(*), media(*), status_updates(*)')
-      .eq('id', id)
+      .eq('id', cleanId)
       .single();
 
     if (error || !data) return null;
@@ -421,16 +430,36 @@ export async function uploadMediaFromUri(
   folder = 'issues'
 ): Promise<{ success: boolean; publicUrl?: string; error?: string }> {
   try {
+    const preCheck = validateRasterImageUpload({ uri: fileUri });
+    if (!preCheck.valid) {
+      return { success: false, error: preCheck.error || 'Unsupported image file.' };
+    }
+
     const supabase = getSupabaseClient();
     const normalizedUri = fileUri.startsWith('/') ? `file://${fileUri}` : fileUri;
     const localFile = new File(normalizedUri);
     const buffer = await localFile.arrayBuffer();
-    const filename = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.jpg`;
+    const headerBytes = new Uint8Array(buffer.slice(0, 64));
+    const validation = validateRasterImageUpload({
+      uri: normalizedUri,
+      byteLength: buffer.byteLength,
+      headerBytes,
+    });
+
+    if (!validation.valid || !validation.mimeType || !validation.extension) {
+      return {
+        success: false,
+        error: validation.error || 'Only valid JPEG, PNG, or WebP images may be uploaded.',
+      };
+    }
+
+    const safeFolder = folder.replace(/[^a-zA-Z0-9_-]/g, '') || 'issues';
+    const filename = `${safeFolder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${validation.extension}`;
 
     const { error: uploadErr } = await supabase.storage
       .from('infrastructure-media')
       .upload(filename, buffer, {
-        contentType: 'image/jpeg',
+        contentType: validation.mimeType,
         cacheControl: '3600',
         upsert: false,
       });

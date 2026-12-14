@@ -1,20 +1,41 @@
 // ============================================================
 // STILL POINT Mobile Root Layout (Expo Router)
-// Provides AuthProvider, global offline queue auto-sync on
-// NetInfo reconnect, and Stone & Sage navigation chrome.
+// - Loads website Google Fonts (Plus Jakarta Sans, Inter, JetBrains Mono)
+// - Plays branded StartupSplash seamlessly from expo-splash-screen
+// - Enforces auto-logout / login reset on app backgrounding
+// - Manages offline queue auto-sync & 100m proximity floating badge
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+import {
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+} from '@expo-google-fonts/plus-jakarta-sans';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
+import {
+  JetBrainsMono_400Regular,
+  JetBrainsMono_500Medium,
+  JetBrainsMono_600SemiBold,
+} from '@expo-google-fonts/jetbrains-mono';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
 import { Camera } from 'lucide-react-native';
+import { StartupSplash } from '@/components/StartupSplash';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { subscribeToOfflineAutoSync } from '@/lib/offline-queue';
 import {
@@ -27,41 +48,44 @@ import {
   proximityTracker,
   startProximityMonitoring,
 } from '@/lib/proximity-service';
+import { sanitizeDeepLinkIssueId } from '@/lib/security';
 import {
   COLORS,
   FONT_FAMILIES,
   FONT_SIZES,
   FONT_WEIGHTS,
   RADII,
-} from '@/theme/tokens';
+} from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-function RootNavigator() {
+function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   const { user, loading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [introDone, setIntroDone] = useState(false);
   const [pendingIssueId, setPendingIssueId] = useState<string | null>(null);
   const [activeMatch, setActiveMatch] = useState<NearbyIssueMatch | null>(null);
   const handledNotifIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!loading) {
+    if (fontsReady && !loading) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [loading]);
+  }, [fontsReady, loading]);
 
-  // Listen for notification taps (both warm foreground/background & cold start)
+  // Listen for notification taps (sanitizing deep-link issue IDs strictly)
   useEffect(() => {
     let active = true;
     const captureResponse = (response: Notifications.NotificationResponse | null) => {
       if (!response || !active) return;
       const reqId = response.notification?.request?.identifier;
       if (reqId && handledNotifIds.current.has(reqId)) return;
-      const issueId = extractIssueIdFromNotificationData(
+      const rawIssueId = extractIssueIdFromNotificationData(
         response.notification?.request?.content?.data
       );
+      const issueId = sanitizeDeepLinkIssueId(rawIssueId);
       if (issueId) {
         if (reqId) handledNotifIds.current.add(reqId);
         setPendingIssueId(issueId);
@@ -91,6 +115,18 @@ function RootNavigator() {
       }
     };
   }, []);
+
+  // Immediately reset navigation to /login whenever the app moves to background
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background') {
+        setPendingIssueId(null);
+        setActiveMatch(null);
+        router.replace('/login');
+      }
+    });
+    return () => sub.remove();
+  }, [router]);
 
   // Enforce route guard & execute notification deep-link once auth resolves
   useEffect(() => {
@@ -181,7 +217,7 @@ function RootNavigator() {
           }
           style={({ pressed }) => [
             styles.proximityBadge,
-            { bottom: 72 + Math.max(insets.bottom, 6) },
+            { bottom: 74 + Math.max(insets.bottom, 6) },
             pressed && { opacity: 0.9 },
           ]}
           accessibilityLabel={`Nearby defect ${distanceLabel}, tap to update`}
@@ -192,6 +228,10 @@ function RootNavigator() {
             {distanceLabel} · Update {activeMatch.issue.category}
           </Text>
         </Pressable>
+      ) : null}
+
+      {fontsReady && !introDone ? (
+        <StartupSplash onFinish={() => setIntroDone(true)} />
       ) : null}
     </View>
   );
@@ -228,7 +268,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.clay,
   },
   proximityText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
@@ -236,11 +276,27 @@ const styles = StyleSheet.create({
 });
 
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    JetBrainsMono_400Regular,
+    JetBrainsMono_500Medium,
+    JetBrainsMono_600SemiBold,
+  });
+
+  const fontsReady = Boolean(fontsLoaded || fontError);
+
   return (
     <SafeAreaProvider>
       <AuthProvider>
         <StatusBar style="dark" />
-        <RootNavigator />
+        <RootNavigator fontsReady={fontsReady} />
       </AuthProvider>
     </SafeAreaProvider>
   );

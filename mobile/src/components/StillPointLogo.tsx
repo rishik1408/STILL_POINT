@@ -1,20 +1,26 @@
 // ============================================================
-// STILL POINT Logo Mark (Native SVG via react-native-svg)
-// Exact geometry & Stone/Sage/Clay colors from
-// src/components/ui/StillPointLogo.tsx
+// STILL POINT Logo Mark (Native SVG matching website & app icon)
+// Renders the minimalist eye arch over stone baseline + warm clay iris
+// inside an optional rounded white card frame.
 // ============================================================
 
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Line, Path } from 'react-native-svg';
-import { COLORS, FONT_FAMILIES, FONT_WEIGHTS } from '@/theme/tokens';
+import Svg, { Circle, Path } from 'react-native-svg';
+import {
+  CARD_SHADOW,
+  COLORS,
+  FONT_FAMILIES,
+  FONT_WEIGHTS,
+} from '@/lib/theme';
 
 export interface StillPointLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | number;
-  variant?: 'portal' | 'solid' | 'minimal';
+  variant?: 'portal' | 'solid' | 'minimal' | 'card' | 'eye';
   color?: string;
   eyeColor?: string;
   irisColor?: string;
+  showCard?: boolean;
   showWordmark?: boolean;
   subtitle?: string;
   wordmarkColor?: string;
@@ -23,84 +29,84 @@ export interface StillPointLogoProps {
 }
 
 const SIZE_MAP = {
-  xs: 20,
-  sm: 28,
-  md: 36,
-  lg: 48,
-  xl: 64,
+  xs: 22,
+  sm: 30,
+  md: 40,
+  lg: 56,
+  xl: 76,
 };
 
 export function StillPointLogo({
   size = 'md',
-  variant = 'portal',
-  color = COLORS.bark,
+  variant = 'card',
+  color = COLORS.moss,
   eyeColor,
   irisColor = COLORS.clay,
+  showCard,
   showWordmark = false,
   subtitle,
   wordmarkColor = COLORS.bark,
   subtitleColor = COLORS.moss,
   layout = 'horizontal',
 }: StillPointLogoProps) {
-  const pixelSize = typeof size === 'number' ? size : SIZE_MAP[size] || 36;
-  const resolvedEyeColor = eyeColor || (variant === 'solid' ? COLORS.stone : color);
+  const pixelSize = typeof size === 'number' ? size : SIZE_MAP[size] || 40;
+  const resolvedStroke = eyeColor || (variant === 'solid' ? COLORS.stone : color);
+  const wrapInCard = showCard ?? (variant === 'card' || variant === 'portal');
 
-  const svg = (
-    <Svg width={pixelSize} height={pixelSize} viewBox="0 0 100 100" fill="none">
-      {/* Horizontal Baseline */}
-      <Line
-        x1="14"
-        y1="82"
-        x2="86"
-        y2="82"
-        stroke={color}
-        strokeWidth="3.5"
-        strokeLinecap="round"
-      />
+  const svgWidth = wrapInCard ? Math.round(pixelSize * 0.78) : pixelSize;
+  const svgHeight = Math.round(svgWidth * 0.56);
 
-      {variant === 'solid' && (
-        <Path d="M 24 82 V 46 A 26 26 0 0 1 76 46 V 82 Z" fill={color} />
-      )}
-
-      {variant === 'portal' && (
-        <Path
-          d="M 23 82 V 46 A 27 27 0 0 1 77 46 V 82 H 68 V 46 A 18 18 0 0 0 32 46 V 82 Z"
-          fill={color}
-          fillRule="evenodd"
-        />
-      )}
-
-      {variant === 'minimal' && (
-        <Path
-          d="M 26 82 V 46 A 24 24 0 0 1 74 46 V 82"
-          stroke={color}
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-      )}
-
-      {/* Internal Eye / Oval Silhouette */}
+  const eyeSvg = (
+    <Svg
+      width={svgWidth}
+      height={svgHeight}
+      viewBox="0 0 120 68"
+      fill="none"
+    >
+      {/* Arched dome eye silhouette closing flat onto horizontal baseline */}
       <Path
-        d="M 34 49 C 39 40 61 40 66 49 C 61 58 39 58 34 49 Z"
-        stroke={resolvedEyeColor}
-        strokeWidth="2.5"
+        d="M 12 56 Q 60 2 108 56 Z"
+        stroke={resolvedStroke}
+        strokeWidth="5.5"
         strokeLinecap="round"
         strokeLinejoin="round"
-        fill={variant === 'solid' ? COLORS.stone : 'none'}
+        fill={COLORS.white}
       />
 
-      {/* Warm Clay Iris Dot — The Still Point */}
-      <Circle cx="50" cy="49" r="4.2" fill={irisColor} />
+      {/* Inner subtle stone iris ring */}
+      <Circle
+        cx="60"
+        cy="36"
+        r="16.5"
+        stroke={COLORS.linen200}
+        strokeWidth="3.2"
+        fill="none"
+      />
 
-      {/* Subtle Inner Reflection Point */}
-      <Circle cx="51.2" cy="47.8" r="1" fill="#FFFFFF" opacity={0.8} />
+      {/* Warm Clay Pupil — The Still Point */}
+      <Circle cx="60" cy="36" r="6.8" fill={irisColor} />
     </Svg>
   );
 
+  const emblem = wrapInCard ? (
+    <View
+      style={[
+        styles.cardFrame,
+        {
+          width: Math.round(pixelSize * 1.32),
+          height: pixelSize,
+          borderRadius: Math.max(10, Math.round(pixelSize * 0.28)),
+        },
+      ]}
+    >
+      {eyeSvg}
+    </View>
+  ) : (
+    eyeSvg
+  );
+
   if (!showWordmark) {
-    return svg;
+    return emblem;
   }
 
   return (
@@ -110,14 +116,14 @@ export function StillPointLogo({
         layout === 'vertical' ? styles.vertical : styles.horizontal,
       ]}
     >
-      {svg}
+      {emblem}
       <View style={layout === 'vertical' ? styles.centeredText : undefined}>
         <Text
           style={[
             styles.wordmark,
             {
               color: wordmarkColor,
-              fontSize: Math.max(13, Math.round(pixelSize * 0.42)),
+              fontSize: Math.max(14, Math.round(pixelSize * 0.36)),
             },
           ]}
         >
@@ -129,7 +135,7 @@ export function StillPointLogo({
               styles.subtitle,
               {
                 color: subtitleColor,
-                fontSize: Math.max(9, Math.round(pixelSize * 0.22)),
+                fontSize: Math.max(9, Math.round(pixelSize * 0.2)),
               },
             ]}
           >
@@ -142,6 +148,14 @@ export function StillPointLogo({
 }
 
 const styles = StyleSheet.create({
+  cardFrame: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.linen,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...CARD_SHADOW,
+  },
   wrapper: {
     alignItems: 'center',
   },
@@ -151,21 +165,21 @@ const styles = StyleSheet.create({
   },
   vertical: {
     flexDirection: 'column',
-    gap: 8,
+    gap: 10,
   },
   centeredText: {
     alignItems: 'center',
   },
   wordmark: {
-    fontFamily: FONT_FAMILIES.serif,
-    fontWeight: FONT_WEIGHTS.bold,
-    letterSpacing: 3,
+    fontFamily: FONT_FAMILIES.headingExtraBold,
+    fontWeight: FONT_WEIGHTS.extrabold,
+    letterSpacing: -0.5,
     textTransform: 'uppercase',
   },
   subtitle: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontWeight: FONT_WEIGHTS.medium,
-    letterSpacing: 2.2,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
+    fontWeight: FONT_WEIGHTS.semibold,
+    letterSpacing: 1.4,
     textTransform: 'uppercase',
     marginTop: 2,
   },

@@ -10,7 +10,6 @@ import {
   Image,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -40,23 +39,12 @@ import {
 } from '@/theme/tokens';
 import { Asset, Issue } from '@/types';
 
-type RegistryFilterKey =
-  | 'all'
-  | 'open'
-  | 'fixed'
-  | 'road'
-  | 'footpath'
-  | 'bus_stop'
-  | 'overbridge';
+type RegistryFilterKey = 'all' | 'open' | 'fixed';
 
-const UNIFIED_FILTERS: Array<{ key: RegistryFilterKey; label: string }> = [
+const ASSET_STATUS_FILTERS: Array<{ key: RegistryFilterKey; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'open', label: 'Open' },
   { key: 'fixed', label: 'Fixed' },
-  { key: 'road', label: 'Roads' },
-  { key: 'footpath', label: 'Footpaths' },
-  { key: 'bus_stop', label: 'Stops' },
-  { key: 'overbridge', label: 'Bridges' },
 ];
 
 export default function AssetRegistryScreen() {
@@ -116,15 +104,6 @@ export default function AssetRegistryScreen() {
 
       if (activeFilter === 'open' && stats.openCount === 0) return false;
       if (activeFilter === 'fixed' && stats.fixedCount === 0) return false;
-      if (
-        (activeFilter === 'road' ||
-          activeFilter === 'footpath' ||
-          activeFilter === 'bus_stop' ||
-          activeFilter === 'overbridge') &&
-        asset.asset_type !== activeFilter
-      ) {
-        return false;
-      }
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -266,12 +245,8 @@ export default function AssetRegistryScreen() {
               />
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.pillsRow}
-            >
-              {UNIFIED_FILTERS.map((f) => {
+            <View style={styles.pillsRow}>
+              {ASSET_STATUS_FILTERS.map((f) => {
                 const active = activeFilter === f.key;
                 return (
                   <Pressable
@@ -285,7 +260,7 @@ export default function AssetRegistryScreen() {
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </View>
           </View>
         }
         ListEmptyComponent={
@@ -352,27 +327,31 @@ const styles = StyleSheet.create({
   },
   pillsRow: {
     flexDirection: 'row',
-    gap: 6,
-  },
-  pill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: RADII.full,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.chrome,
+    borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.linen,
+    padding: 3,
+    gap: 4,
+  },
+  pill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
   },
   pillActive: {
     backgroundColor: COLORS.bark,
     borderColor: COLORS.bark,
   },
   pillText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansMedium,
     fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.medium,
     color: COLORS.moss,
   },
   pillTextActive: {
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     color: COLORS.stone,
     fontWeight: FONT_WEIGHTS.semibold,
   },

@@ -42,6 +42,7 @@ import {
 import { compressPhotoToJpeg } from '@/lib/image-utils';
 import { buildStaticMiniMapTileUrls } from '@/lib/leaflet-map-html';
 import { isNetStateOnline } from '@/lib/offline-queue';
+import { isAllowedWebViewUrl } from '@/lib/security';
 import { buildWatermarkCanvasHtml } from '@/lib/watermark-canvas-html';
 import {
   COLORS,
@@ -547,7 +548,10 @@ export function CameraCaptureModal({
         {canvasHtml ? (
           <View style={styles.hiddenWebView} pointerEvents="none">
             <WebView<Record<string, unknown>>
-              originWhitelist={['*']}
+              originWhitelist={['about:blank', 'data:*', 'https://*']}
+              onShouldStartLoadWithRequest={(req) =>
+                isAllowedWebViewUrl(req.url, 'watermark')
+              }
               source={{ html: canvasHtml }}
               onMessage={handleCanvasMessage}
               javaScriptEnabled

@@ -23,7 +23,7 @@ import {
   SEVERITY_CONFIG,
   SPACING,
   STATUS_CONFIG,
-} from '@/theme/tokens';
+} from '@/lib/theme';
 
 // ==================== Button ====================
 
@@ -356,9 +356,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   buttonText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontWeight: FONT_WEIGHTS.semibold,
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
   cardBase: {
     borderRadius: RADII.lg,
@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   badgeText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
     fontWeight: FONT_WEIGHTS.semibold,
   },

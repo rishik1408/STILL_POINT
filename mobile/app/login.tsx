@@ -36,7 +36,7 @@ import {
   FONT_WEIGHTS,
   RADII,
   SPACING,
-} from '@/theme/tokens';
+} from '@/lib/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -124,12 +124,12 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Open-Canvas Brand Header */}
+          {/* Minimalist Website-Matched Brand Header */}
           <View style={styles.brandHeader}>
             <StillPointLogo
-              size="lg"
-              variant="portal"
-              color={COLORS.bark}
+              size={58}
+              variant="card"
+              color={COLORS.moss}
               irisColor={COLORS.clay}
             />
             <Text style={styles.brandWordmark}>STILL POINT</Text>
@@ -300,17 +300,19 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   brandWordmark: {
-    fontFamily: FONT_FAMILIES.serif,
+    fontFamily: FONT_FAMILIES.headingExtraBold,
     fontSize: FONT_SIZES['2xl'],
-    fontWeight: FONT_WEIGHTS.bold,
+    fontWeight: FONT_WEIGHTS.extrabold,
     color: COLORS.bark,
-    letterSpacing: 3.5,
-    marginTop: 6,
+    letterSpacing: -0.5,
+    marginTop: 8,
   },
   brandCaption: {
-    fontFamily: FONT_FAMILIES.sans,
-    fontSize: FONT_SIZES.sm,
+    fontFamily: FONT_FAMILIES.mono,
+    fontSize: FONT_SIZES.xs,
     color: COLORS.moss,
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
   },
   officialBlockCard: {
     backgroundColor: 'rgba(168, 72, 53, 0.08)',
@@ -372,7 +374,7 @@ const styles = StyleSheet.create({
   },
   segmentWrap: {
     flexDirection: 'row',
-    backgroundColor: COLORS.stone,
+    backgroundColor: COLORS.chrome,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.linen,
@@ -391,12 +393,13 @@ const styles = StyleSheet.create({
     borderColor: COLORS.linen,
   },
   segmentText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansMedium,
     fontSize: FONT_SIZES.sm,
     fontWeight: FONT_WEIGHTS.medium,
     color: COLORS.moss,
   },
   segmentTextActive: {
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     color: COLORS.bark,
     fontWeight: FONT_WEIGHTS.semibold,
   },

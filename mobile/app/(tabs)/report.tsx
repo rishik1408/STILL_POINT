@@ -222,6 +222,24 @@ export default function ReportDefectScreen() {
     captureDeviceGps();
   }, [captureDeviceGps]);
 
+  // Automatically resolve pending street address on Report screen when online or coordinates update
+  useEffect(() => {
+    if (!isOnline || !addressPending) return;
+    let cancelled = false;
+    reverseGeocodeNominatim(gpsLocation.lat, gpsLocation.lng, { isOnline: true })
+      .then((geo) => {
+        if (cancelled) return;
+        if (!geo.pending && geo.address) {
+          setStreetAddress(geo.address);
+          setAddressPending(false);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, addressPending, gpsLocation.lat, gpsLocation.lng]);
+
   const handlePhotoCaptured = (result: GeotaggedCaptureResult) => {
     setPhotoUri(result.uri);
     setGpsLocation({ lat: result.lat, lng: result.lng });
@@ -233,6 +251,17 @@ export default function ReportDefectScreen() {
     setCapturedAt(result.timestamp);
     setStepError(null);
     setOfflineSavedBanner(null);
+
+    if (result.addressPending && isOnline) {
+      reverseGeocodeNominatim(result.lat, result.lng, { isOnline: true })
+        .then((geo) => {
+          if (!geo.pending && geo.address) {
+            setStreetAddress(geo.address);
+            setAddressPending(false);
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const syncParsedCoords = (): GeoPoint => {
@@ -669,7 +698,21 @@ export default function ReportDefectScreen() {
                 )}
               </Pressable>
               <Pressable
-                onPress={() => setShowCoordsEditor((prev) => !prev)}
+                onPress={() => {
+                  if (showCoordsEditor) {
+                    const nextCoords = syncParsedCoords();
+                    setAddressPending(true);
+                    if (isOnline) {
+                      reverseGeocodeNominatim(nextCoords.lat, nextCoords.lng, { isOnline: true })
+                        .then((geo) => {
+                          setStreetAddress(geo.address);
+                          setAddressPending(geo.pending);
+                        })
+                        .catch(() => {});
+                    }
+                  }
+                  setShowCoordsEditor((prev) => !prev);
+                }}
                 style={styles.editLinkBtn}
               >
                 <Text style={styles.editLinkText}>

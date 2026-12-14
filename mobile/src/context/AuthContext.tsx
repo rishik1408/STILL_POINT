@@ -5,13 +5,36 @@
 // ============================================================
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { getSupabaseClient } from '@/lib/supabase';
+import { AppState, type AppStateStatus } from 'react-native';
+import { getSupabaseClient, purgeAllAuthSecureStore } from '@/lib/supabase';
+import { proximityTracker } from '@/lib/proximity-service';
 import {
   canProfileAccessMobileApp,
   OFFICIAL_BLOCK_MESSAGE,
   OFFICIAL_BLOCK_TITLE,
 } from '@/lib/role-guard';
 import { Profile } from '@/types';
+
+/**
+ * Forces immediate logout and wipes SecureStore session material whenever the app
+ * transitions into the background / exit state.
+ */
+export async function handleAppStateLogout(
+  nextAppState: AppStateStatus,
+  deps: {
+    signOut: () => Promise<void>;
+    purgeSecureStore: () => Promise<void>;
+    onLoggedOut?: () => void;
+  }
+): Promise<boolean> {
+  if (nextAppState !== 'background') {
+    return false;
+  }
+
+  await Promise.allSettled([deps.signOut(), deps.purgeSecureStore()]);
+  deps.onLoggedOut?.();
+  return true;
+}
 
 export interface AuthUser {
   id: string;
@@ -188,26 +211,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let mounted = true;
     const supabase = getSupabaseClient();
 
-    supabase.auth
-      .getSession()
-      .then(({ data: { session } }) => {
-        if (!mounted) return;
-        return applySessionUser(session?.user ?? null);
-      })
-      .catch(() => {
-        if (mounted) setLoading(false);
-      });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    // Always start unauthenticated on cold launch (no persistent auto-login across restarts)
+    Promise.allSettled([
+      supabase.auth.signOut({ scope: 'local' }),
+      purgeAllAuthSecureStore(),
+    ]).finally(() => {
       if (!mounted) return;
-      applySessionUser(session?.user ?? null).catch(() => {
+      proximityTracker.reset();
+      setUser(null);
+      setProfile(null);
+      setLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        setUser(null);
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
+      applySessionUser(session.user).catch(() => {
         if (mounted) setLoading(false);
       });
+    });
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (!mounted) return;
+      handleAppStateLogout(nextState, {
+        signOut: async () => {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        },
+        purgeSecureStore: () => purgeAllAuthSecureStore(),
+        onLoggedOut: () => {
+          if (!mounted) return;
+          proximityTracker.reset();
+          setOfficialBlockNotice(null);
+          setUser(null);
+          setProfile(null);
+          setLoading(false);
+        },
+      }).catch(() => {});
     });
 
     return () => {
       mounted = false;
       listener.subscription.unsubscribe();
+      appStateSub.remove();
     };
   }, [applySessionUser]);
 
@@ -334,7 +384,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     const supabase = getSupabaseClient();
-    await supabase.auth.signOut().catch(() => {});
+    await Promise.allSettled([
+      supabase.auth.signOut({ scope: 'local' }),
+      purgeAllAuthSecureStore(),
+    ]);
+    proximityTracker.reset();
+    setOfficialBlockNotice(null);
     setUser(null);
     setProfile(null);
   }, []);

@@ -3,8 +3,10 @@
 // Used if react-native-view-shot fails or is unavailable in Expo Go.
 // Composites captured JPEG + CARTO/OSM mini-map tile + GPS + address
 // + timestamp into a single base64 JPEG data string via WebView canvas.
+// Strictly validates raster data URI and neutralizes script/HTML payloads.
 // ============================================================
 
+import { sanitizeForInlineScriptJson } from '@/lib/security';
 import { COLORS } from '@/theme/tokens';
 
 export interface CanvasWatermarkInput {
@@ -18,18 +20,34 @@ export interface CanvasWatermarkInput {
   isOffline: boolean;
 }
 
+function sanitizeCanvasLabel(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[\r\n\t\u0000-\u001F\u007F]/g, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[<>]/g, '')
+    .trim();
+}
+
+function sanitizePhotoDataUri(uri: string): string {
+  const trimmed = (uri || '').trim();
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
 /**
  * Generates an off-screen HTML document that composites the geotag watermark banner
  * onto the captured photo using HTML5 <canvas> and posts the resulting JPEG base64 back to RN.
  */
 export function buildWatermarkCanvasHtml(input: CanvasWatermarkInput): string {
-  const payloadJson = JSON.stringify({
-    photoDataUri: input.photoDataUri,
+  const payloadJson = sanitizeForInlineScriptJson({
+    photoDataUri: sanitizePhotoDataUri(input.photoDataUri),
     miniMapUrl: input.miniMapUrl,
     miniMapFallbackUrl: input.miniMapFallbackUrl,
-    coordsLabel: `${input.lat.toFixed(5)}° N, ${input.lng.toFixed(5)}° E`,
-    address: input.address,
-    timestamp: input.timestamp,
+    coordsLabel: `${Number(input.lat).toFixed(5)}° N, ${Number(input.lng).toFixed(5)}° E`,
+    address: sanitizeCanvasLabel(input.address) || 'Address pending sync',
+    timestamp: sanitizeCanvasLabel(input.timestamp),
     badgeText: input.isOffline ? 'OFFLINE GEOTAG' : 'STILL POINT VERIFIED',
     bark: COLORS.bark,
     stone: COLORS.stone,
@@ -106,7 +124,6 @@ export function buildWatermarkCanvasHtml(input: CanvasWatermarkInput): string {
         ctx.strokeStyle = cfg.clay;
         ctx.lineWidth = 2;
         ctx.strokeRect(mapX, mapY, mapSize, mapSize);
-        // Center pin dot
         ctx.beginPath();
         ctx.arc(mapX + mapSize / 2, mapY + mapSize / 2, 5, 0, Math.PI * 2);
         ctx.fillStyle = cfg.clay;

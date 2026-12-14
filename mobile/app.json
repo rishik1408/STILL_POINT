@@ -2,7 +2,7 @@
   "expo": {
     "name": "STILL POINT",
     "slug": "still-point-piams",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "stillpoint",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.stillpoint.piams",
-      "versionCode": 3,
+      "versionCode": 4,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_FINE_LOCATION",

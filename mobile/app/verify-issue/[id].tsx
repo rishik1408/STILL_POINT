@@ -58,6 +58,7 @@ import {
   offlineQueue,
 } from '@/lib/offline-queue';
 import { proximityTracker } from '@/lib/proximity-service';
+import { sanitizeDeepLinkIssueId } from '@/lib/security';
 import { evaluateSubmissionLock } from '@/lib/submission-guard';
 import {
   COLORS,
@@ -77,7 +78,12 @@ const ASSESSMENT_OPTIONS: ProximityAssessment[] = [
 
 export default function VerifyIssueScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
-  const issueId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const rawIssueId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const issueId = useMemo(
+    () => sanitizeDeepLinkIssueId(rawIssueId),
+    [rawIssueId]
+  );
+  const invalidLink = Boolean(rawIssueId && !issueId);
   const router = useRouter();
 
   const [issue, setIssue] = useState<Issue | null>(null);
@@ -269,7 +275,7 @@ export default function VerifyIssueScreen() {
         <View style={styles.emptyWrap}>
           <EmptyState
             icon={<MapPin size={26} color={COLORS.moss} />}
-            title="Defect not found"
+            title={invalidLink ? 'Invalid defect link' : 'Defect not found'}
             action={<Button title="Back to Map" onPress={handleBack} />}
           />
         </View>

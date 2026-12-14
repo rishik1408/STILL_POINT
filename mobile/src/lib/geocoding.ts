@@ -1,8 +1,11 @@
 // ============================================================
 // STILL POINT Mobile Reverse Geocoding (OpenStreetMap Nominatim)
 // Uses mandatory custom User-Agent header + rounded-coordinate cache.
-// Falls back cleanly to "Address pending sync" when offline.
+// Fixes Nominatim `lon=` parameter and falls back to native OS geocoding
+// when online so addresses resolve cleanly instead of staying pending.
 // ============================================================
+
+import * as Location from 'expo-location';
 
 export const ADDRESS_PENDING_LABEL = 'Address pending sync';
 export const NOMINATIM_USER_AGENT =
@@ -68,8 +71,33 @@ export function formatNominatimAddress(payload: Record<string, unknown>): string
   return '';
 }
 
+async function fallbackNativeReverseGeocode(
+  lat: number,
+  lng: number
+): Promise<string> {
+  try {
+    if (typeof Location?.reverseGeocodeAsync !== 'function') return '';
+    const items = await Location.reverseGeocodeAsync({
+      latitude: lat,
+      longitude: lng,
+    });
+    const first = items?.[0];
+    if (!first) return '';
+    const parts = [
+      first.street || first.name,
+      first.district || first.subregion,
+      first.city || first.region,
+      first.postalCode,
+    ].filter((p): p is string => typeof p === 'string' && p.trim().length > 0);
+    return Array.from(new Set(parts.map((p) => p.trim()))).join(', ');
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Reverse-geocodes GPS coordinates via OpenStreetMap Nominatim with local caching.
+ * Reverse-geocodes GPS coordinates via OpenStreetMap Nominatim (`lat` + `lon`)
+ * with local caching and native OS fallback.
  * Returns { address: 'Address pending sync', pending: true } when offline or unreachable.
  */
 export async function reverseGeocodeNominatim(
@@ -77,9 +105,13 @@ export async function reverseGeocodeNominatim(
   lng: number,
   options?: { isOnline?: boolean; fetchImpl?: typeof fetch }
 ): Promise<ReverseGeocodeResult> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return { address: ADDRESS_PENDING_LABEL, pending: true };
+  }
+
   const key = makeCacheKey(lat, lng);
   const cached = addressCache.get(key);
-  if (cached) {
+  if (cached && cached !== ADDRESS_PENDING_LABEL) {
     return { address: cached, pending: false, fromCache: true };
   }
 
@@ -94,7 +126,7 @@ export async function reverseGeocodeNominatim(
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
       String(lat)
-    )}&lng=${encodeURIComponent(String(lng))}&zoom=18&addressdetails=1`;
+    )}&lon=${encodeURIComponent(String(lng))}&zoom=18&addressdetails=1`;
 
     const response = await fetchFn(url, {
       method: 'GET',
@@ -105,21 +137,28 @@ export async function reverseGeocodeNominatim(
       },
     });
 
-    if (!response.ok) {
-      return { address: ADDRESS_PENDING_LABEL, pending: true };
+    if (response.ok) {
+      const json = (await response.json()) as Record<string, unknown>;
+      const formatted = formatNominatimAddress(json);
+      if (formatted && formatted !== ADDRESS_PENDING_LABEL) {
+        addressCache.set(key, formatted);
+        return { address: formatted, pending: false, fromCache: false };
+      }
     }
-
-    const json = (await response.json()) as Record<string, unknown>;
-    const formatted = formatNominatimAddress(json);
-    if (!formatted) {
-      return { address: ADDRESS_PENDING_LABEL, pending: true };
-    }
-
-    addressCache.set(key, formatted);
-    return { address: formatted, pending: false, fromCache: false };
   } catch {
-    return { address: ADDRESS_PENDING_LABEL, pending: true };
+    // Fall through to native fallback below
   } finally {
     clearTimeout(timeoutId);
   }
+
+  // Only invoke native OS geocoder in runtime (never during fetchImpl unit tests)
+  if (!options?.fetchImpl) {
+    const nativeAddr = await fallbackNativeReverseGeocode(lat, lng);
+    if (nativeAddr && nativeAddr !== ADDRESS_PENDING_LABEL) {
+      addressCache.set(key, nativeAddr);
+      return { address: nativeAddr, pending: false, fromCache: false };
+    }
+  }
+
+  return { address: ADDRESS_PENDING_LABEL, pending: true };
 }

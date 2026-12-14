@@ -8,6 +8,7 @@
 
 import { getCartoApiKey } from '@/lib/config';
 import { BBMP_8_AUTHORITIES, getZoneVisualStyle } from '@/lib/bbmp-zones';
+import { escapeHtml, sanitizeForInlineScriptJson } from '@/lib/security';
 import {
   COLORS,
   DEFAULT_COORDINATES,
@@ -118,10 +119,10 @@ export function serializeMapData(
         asset.lng ?? (asset.geom as { coordinates?: number[] })?.coordinates?.[0];
       if (typeof lat !== 'number' || typeof lng !== 'number') return null;
       return {
-        id: asset.id,
-        name: asset.name,
-        asset_type: asset.asset_type,
-        condition_score: asset.condition_score,
+        id: escapeHtml(asset.id),
+        name: escapeHtml(asset.name),
+        asset_type: escapeHtml(asset.asset_type),
+        condition_score: Number(asset.condition_score) || 0,
         lat,
         lng,
       };
@@ -129,10 +130,10 @@ export function serializeMapData(
     .filter((a): a is NonNullable<typeof a> => a !== null);
 
   const serializedIssues = issues.map((issue) => ({
-    id: issue.id,
-    category: issue.category,
-    severity: issue.severity,
-    status: issue.status,
+    id: escapeHtml(issue.id),
+    category: escapeHtml(issue.category),
+    severity: Number(issue.severity) || 1,
+    status: escapeHtml(issue.status),
     lat: issue.lat ?? issue.asset?.lat ?? DEFAULT_COORDINATES.lat,
     lng: issue.lng ?? issue.asset?.lng ?? DEFAULT_COORDINATES.lng,
   }));
@@ -150,10 +151,10 @@ export function serializeMapData(
       ]);
       const style = getZoneVisualStyle(auth.id, auth.ward_name);
       return {
-        id: auth.id,
-        ward_name: auth.ward_name,
-        department_name: auth.department_name,
-        short_name: style.shortName,
+        id: escapeHtml(auth.id),
+        ward_name: escapeHtml(auth.ward_name),
+        department_name: escapeHtml(auth.department_name),
+        short_name: escapeHtml(style.shortName),
         stroke_color: style.strokeColor,
         fill_color: style.fillColor,
         positions,
@@ -178,7 +179,7 @@ export function buildLeafletMapHtml(
   zoom: number = MAP_DEFAULT_ZOOM,
   cartoApiKey?: string
 ): string {
-  const severityColorsJson = JSON.stringify({
+  const severityColorsJson = sanitizeForInlineScriptJson({
     1: SEVERITY_CONFIG[1].color,
     2: SEVERITY_CONFIG[2].color,
     3: SEVERITY_CONFIG[3].color,
@@ -233,9 +234,22 @@ export function buildLeafletMapHtml(
   <script>
     (function () {
       var SEVERITY_COLORS = ${severityColorsJson};
-      var CARTO_URL = ${JSON.stringify(cartoTileUrl)};
-      var OSM_URL = ${JSON.stringify(OSM_FALLBACK_TILE_URL)};
-      var map = L.map('map', { zoomControl: true }).setView([${center[0]}, ${center[1]}], ${zoom});
+      var CARTO_URL = ${sanitizeForInlineScriptJson(cartoTileUrl)};
+      var OSM_URL = ${sanitizeForInlineScriptJson(OSM_FALLBACK_TILE_URL)};
+      var map = L.map('map', { zoomControl: true }).setView([${Number(center[0])}, ${Number(center[1])}], ${Number(zoom)});
+
+      function esc(val) {
+        return String(val == null ? '' : val)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function safeColor(val, fallback) {
+        return /^#[0-9a-fA-F]{3,8}$/.test(String(val || '')) ? String(val) : fallback;
+      }
 
       function postToRN(payload) {
         if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -247,7 +261,7 @@ export function buildLeafletMapHtml(
       var cartoLayer = L.tileLayer(CARTO_URL, {
         maxZoom: 19,
         subdomains: 'abcd',
-        attribution: ${JSON.stringify(CARTO_ATTRIBUTION)}
+        attribution: ${sanitizeForInlineScriptJson(CARTO_ATTRIBUTION)}
       }).addTo(map);
 
       cartoLayer.on('tileerror', function () {
@@ -258,7 +272,7 @@ export function buildLeafletMapHtml(
         } catch (e) {}
         L.tileLayer(OSM_URL, {
           maxZoom: 19,
-          attribution: ${JSON.stringify(OSM_ATTRIBUTION)}
+          attribution: ${sanitizeForInlineScriptJson(OSM_ATTRIBUTION)}
         }).addTo(map);
         postToRN({ type: 'tile_fallback', provider: 'openstreetmap' });
       });
@@ -304,8 +318,9 @@ export function buildLeafletMapHtml(
       };
 
       function createIssueIcon(severity, status) {
-        var color = SEVERITY_COLORS[severity] || '${COLORS.moss}';
-        var isCritical = severity === 4;
+        var sevNum = Math.max(1, Math.min(4, Math.round(Number(severity) || 1)));
+        var color = safeColor(SEVERITY_COLORS[sevNum], '${COLORS.moss}');
+        var isCritical = sevNum === 4;
         var isClosed = status === 'Verified Closed';
         var pulseRing = (isCritical && !isClosed)
           ? '<div class="sp-pulse" style="position:absolute;width:44px;height:44px;border-radius:50%;background:' + color + ';opacity:0.35;"></div>'
@@ -316,7 +331,7 @@ export function buildLeafletMapHtml(
             '<svg width="34" height="34" viewBox="0 0 34 34" xmlns="http://www.w3.org/2000/svg" style="position:relative;filter:drop-shadow(0 3px 6px rgba(38,48,42,0.35));">' +
               '<circle cx="17" cy="17" r="14" fill="' + (isClosed ? '${COLORS.mapClosed}' : color) + '" stroke="#FFFFFF" stroke-width="3" />' +
               '<text x="17" y="21" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="800" font-family="system-ui, sans-serif">' +
-                (isClosed ? '✓' : 'S' + severity) +
+                (isClosed ? '✓' : 'S' + sevNum) +
               '</text>' +
             '</svg>' +
           '</div>';
@@ -330,12 +345,13 @@ export function buildLeafletMapHtml(
       }
 
       function createAssetIcon(assetType, conditionScore) {
-        var color = conditionScore > 70 ? '${COLORS.mapConditionGood}' : conditionScore > 40 ? '${COLORS.mapConditionWarn}' : '${COLORS.mapConditionBad}';
+        var scoreNum = Math.max(0, Math.min(100, Math.round(Number(conditionScore) || 0)));
+        var color = scoreNum > 70 ? '${COLORS.mapConditionGood}' : scoreNum > 40 ? '${COLORS.mapConditionWarn}' : '${COLORS.mapConditionBad}';
         var emoji = assetType === 'road' ? '🛣️' : assetType === 'bus_stop' ? '🚏' : assetType === 'footpath' ? '🚶' : '🌉';
         var html =
           '<div style="background:#FFFFFF;border:2px solid ' + color + ';border-radius:8px;padding:2px 6px;box-shadow:0 2px 6px rgba(38,48,42,0.18);font-size:12px;display:inline-flex;align-items:center;gap:3px;font-family:system-ui,sans-serif;white-space:nowrap;">' +
             '<span>' + emoji + '</span>' +
-            '<span style="font-weight:700;font-size:10px;color:' + color + ';">' + conditionScore + '</span>' +
+            '<span style="font-weight:700;font-size:10px;color:' + color + ';">' + scoreNum + '</span>' +
           '</div>';
 
         return L.divIcon({
@@ -354,15 +370,15 @@ export function buildLeafletMapHtml(
         (data.authorities || []).forEach(function (auth) {
           if (!auth.positions || auth.positions.length < 3) return;
           var poly = L.polygon(auth.positions, {
-            color: auth.stroke_color || '${COLORS.wardStroke}',
+            color: safeColor(auth.stroke_color, '${COLORS.wardStroke}'),
             weight: 1.75,
             opacity: 0.75,
-            fillColor: auth.fill_color || '${COLORS.wardFill}',
+            fillColor: safeColor(auth.fill_color, '${COLORS.wardFill}'),
             fillOpacity: 0.09,
             dashArray: '5, 4'
           }).addTo(overlayGroup);
           if (auth.short_name) {
-            poly.bindTooltip('BBMP ' + auth.short_name, {
+            poly.bindTooltip('BBMP ' + esc(auth.short_name), {
               direction: 'center',
               opacity: 0.85
             });
