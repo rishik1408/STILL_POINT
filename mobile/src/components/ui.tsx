@@ -357,8 +357,7 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     fontFamily: FONT_FAMILIES.sansSemiBold,
-    fontWeight: FONT_WEIGHTS.semibold,
-    letterSpacing: 0.2,
+    letterSpacing: 0,
   },
   cardBase: {
     borderRadius: RADII.lg,
@@ -379,7 +378,6 @@ const styles = StyleSheet.create({
   badgeText: {
     fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
   },
   severityDot: {
     width: 6,
@@ -430,7 +428,6 @@ const styles = StyleSheet.create({
   stepCircleText: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 10,
-    fontWeight: FONT_WEIGHTS.bold,
   },
   stepCircleTextLight: {
     color: COLORS.stone,
@@ -439,14 +436,13 @@ const styles = StyleSheet.create({
     color: COLORS.moss,
   },
   stepLabel: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansMedium,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.medium,
     textAlign: 'center',
   },
   stepLabelActive: {
     color: COLORS.bark,
-    fontWeight: FONT_WEIGHTS.semibold,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
   },
   stepLabelMuted: {
     color: COLORS.sage,
@@ -483,7 +479,6 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.lg,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
     textAlign: 'center',
   },
@@ -515,7 +510,6 @@ const styles = StyleSheet.create({
   eyebrow: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
     textTransform: 'uppercase',
     letterSpacing: 1.4,
@@ -535,7 +529,6 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES['2xl'],
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   headerSubtitle: {

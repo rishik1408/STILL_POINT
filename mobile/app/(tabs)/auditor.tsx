@@ -447,7 +447,6 @@ const styles = StyleSheet.create({
   segmentText: {
     fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
   },
   segmentTextActive: {
@@ -472,7 +471,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONT_FAMILIES.heading,
     fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   subLine: {
@@ -514,9 +512,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(38, 48, 42, 0.82)',
   },
   photoPillText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: 10,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
   },
   noPhotoText: {
@@ -559,7 +556,6 @@ const styles = StyleSheet.create({
   verdictTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   verdictReasoning: {
@@ -591,14 +587,12 @@ const styles = StyleSheet.create({
   slaTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
     flexShrink: 1,
   },
   slaCountdown: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
   },
   slaBottomRow: {
     flexDirection: 'row',

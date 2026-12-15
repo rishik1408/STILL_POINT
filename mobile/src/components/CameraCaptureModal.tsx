@@ -632,7 +632,6 @@ const styles = StyleSheet.create({
   titleText: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.stone,
   },
   offlineChip: {
@@ -642,9 +641,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(197, 138, 102, 0.22)',
   },
   offlineChipText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: 10,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.clay,
   },
   cameraWrapper: {
@@ -721,7 +719,6 @@ const styles = StyleSheet.create({
   hudOfflineLabel: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 7,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.clay,
   },
   hudTextCol: {
@@ -736,13 +733,11 @@ const styles = StyleSheet.create({
   hudCoords: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 10,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.clay,
   },
   hudAddress: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
     lineHeight: 15,
   },
@@ -799,13 +794,11 @@ const styles = StyleSheet.create({
   stampHeader: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 12,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.clay,
   },
   stampAddress: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansBold,
     fontSize: 15,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.stone,
     lineHeight: 19,
   },
@@ -840,7 +833,6 @@ const styles = StyleSheet.create({
   permTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.xl,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.stone,
     textAlign: 'center',
   },
@@ -912,7 +904,6 @@ const styles = StyleSheet.create({
   stampingLabel: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 9,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.clay,
   },
 });

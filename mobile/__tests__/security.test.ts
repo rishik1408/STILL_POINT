@@ -1,14 +1,19 @@
 // ============================================================
 // Jest Unit & Security Tests: STILL POINT Mobile Hardening
 // Covers:
-//   - Auto-logout & SecureStore purge on AppState -> 'background'
+//   - 5-minute foreground & background inactivity auto-logout
+//   - Activity timer reset & short background return persistence
 //   - WebView XSS payload escaping & navigation allowlists
 //   - Raster image upload magic-byte & MIME validation
 //   - Canonical UUID sanitization for deep links
 //   - Nominatim reverse-geocoding 'lon=' parameter fix
 // ============================================================
 
-import { handleAppStateLogout } from '@/context/AuthContext';
+import {
+  INACTIVITY_TIMEOUT_MS,
+  InactivitySessionController,
+  SESSION_EXPIRED_NOTICE,
+} from '@/context/AuthContext';
 import { clearGeocodeCache, reverseGeocodeNominatim } from '@/lib/geocoding';
 import {
   buildLeafletMapHtml,
@@ -22,57 +27,166 @@ import {
   sanitizeForInlineScriptJson,
   validateRasterImageUpload,
 } from '@/lib/security';
-import { purgeAllAuthSecureStore } from '@/lib/supabase';
+import {
+  clearLastActiveAt,
+  LAST_ACTIVE_AT_KEY,
+  loadLastActiveAt,
+  purgeAllAuthSecureStore,
+  saveLastActiveAt,
+  type SecureStorageDriver,
+} from '@/lib/supabase';
 import { buildWatermarkCanvasHtml } from '@/lib/watermark-canvas-html';
 import { Asset, Authority, Issue } from '@/types';
 
-describe('Mobile Security Hardening & Session Auto-Logout', () => {
+function createMemorySecureStore(
+  initial: Array<[string, string]> = []
+): { store: Map<string, string>; driver: SecureStorageDriver } {
+  const store = new Map<string, string>(initial);
+  const driver: SecureStorageDriver = {
+    getItemAsync: async (k) => store.get(k) ?? null,
+    setItemAsync: async (k, v) => {
+      store.set(k, v);
+    },
+    deleteItemAsync: async (k) => {
+      store.delete(k);
+    },
+  };
+  return { store, driver };
+}
+
+describe('Mobile Security Hardening & 5-Minute Inactivity Auto-Logout', () => {
   afterEach(() => {
+    jest.useRealTimers();
     clearGeocodeCache();
   });
 
-  it('triggers signOut, SecureStore purge, and nav callback on AppState -> background', async () => {
+  it('keeps the user authenticated when returning from background within 5 minutes', async () => {
+    jest.useFakeTimers();
+    let currentTime = 1_700_000_000_000;
+    const { store, driver } = createMemorySecureStore([
+      ['sp_auth_tracked_keys', JSON.stringify(['sb-proj-auth-token'])],
+      ['sb-proj-auth-token', 'active-jwt-token'],
+    ]);
     const signOut = jest.fn(async () => {});
-    const purgeSecureStore = jest.fn(async () => {});
-    const onLoggedOut = jest.fn();
+    const onSessionExpired = jest.fn();
 
-    const activeRes = await handleAppStateLogout('active', {
+    const controller = new InactivitySessionController({
+      timeoutMs: INACTIVITY_TIMEOUT_MS,
+      now: () => currentTime,
+      persistLastActiveAt: (ts) => saveLastActiveAt(ts, driver),
+      readLastActiveAt: () => loadLastActiveAt(driver),
+      clearLastActiveAt: () => clearLastActiveAt(driver),
       signOut,
-      purgeSecureStore,
-      onLoggedOut,
+      purgeSecureStore: () => purgeAllAuthSecureStore(driver),
+      onSessionExpired,
     });
-    expect(activeRes).toBe(false);
+
+    controller.start(currentTime);
+    await controller.handleAppStateChange('background');
+    expect(store.get(LAST_ACTIVE_AT_KEY)).toBe(String(currentTime));
     expect(signOut).not.toHaveBeenCalled();
 
-    const bgRes = await handleAppStateLogout('background', {
-      signOut,
-      purgeSecureStore,
-      onLoggedOut,
-    });
-    expect(bgRes).toBe(true);
-    expect(signOut).toHaveBeenCalledTimes(1);
-    expect(purgeSecureStore).toHaveBeenCalledTimes(1);
-    expect(onLoggedOut).toHaveBeenCalledTimes(1);
+    // Return after 2 minutes (< 5 minutes)
+    currentTime += 2 * 60 * 1000;
+    const expired = await controller.handleAppStateChange('active');
+    expect(expired).toBe(false);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+    expect(store.get('sb-proj-auth-token')).toBe('active-jwt-token');
+
+    controller.stop();
   });
 
-  it('purges all tracked and chunked session tokens from SecureStore', async () => {
-    const store = new Map<string, string>([
+  it('signs out, clears SecureStore, and redirects after >= 5 minutes in background', async () => {
+    jest.useFakeTimers();
+    let currentTime = 1_700_000_000_000;
+    const { store, driver } = createMemorySecureStore([
+      ['sp_auth_tracked_keys', JSON.stringify(['sb-proj-auth-token'])],
+      ['sb-proj-auth-token', 'stale-jwt-token'],
+    ]);
+    const signOut = jest.fn(async () => {});
+    const onSessionExpired = jest.fn();
+
+    const controller = new InactivitySessionController({
+      timeoutMs: INACTIVITY_TIMEOUT_MS,
+      now: () => currentTime,
+      persistLastActiveAt: (ts) => saveLastActiveAt(ts, driver),
+      readLastActiveAt: () => loadLastActiveAt(driver),
+      clearLastActiveAt: () => clearLastActiveAt(driver),
+      signOut,
+      purgeSecureStore: () => purgeAllAuthSecureStore(driver),
+      onSessionExpired,
+    });
+
+    controller.start(currentTime);
+    await controller.handleAppStateChange('background');
+
+    // Return after exactly 5 minutes (300,000 ms)
+    currentTime += INACTIVITY_TIMEOUT_MS;
+    const expired = await controller.handleAppStateChange('active');
+
+    expect(expired).toBe(true);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(onSessionExpired).toHaveBeenCalledWith(SESSION_EXPIRED_NOTICE);
+    expect(store.size).toBe(0);
+  });
+
+  it('expires foreground session after 5 minutes of inactivity and resets timer on user interaction', async () => {
+    jest.useFakeTimers();
+    let currentTime = 1_700_000_000_000;
+    const { store, driver } = createMemorySecureStore([
+      ['sp_auth_tracked_keys', JSON.stringify(['sb-proj-auth-token'])],
+      ['sb-proj-auth-token', 'foreground-jwt'],
+    ]);
+    const signOut = jest.fn(async () => {});
+    const onSessionExpired = jest.fn();
+
+    const controller = new InactivitySessionController({
+      timeoutMs: INACTIVITY_TIMEOUT_MS,
+      now: () => currentTime,
+      persistLastActiveAt: (ts) => saveLastActiveAt(ts, driver),
+      readLastActiveAt: () => loadLastActiveAt(driver),
+      clearLastActiveAt: () => clearLastActiveAt(driver),
+      signOut,
+      purgeSecureStore: () => purgeAllAuthSecureStore(driver),
+      onSessionExpired,
+    });
+
+    controller.start(currentTime);
+
+    // Advance 4 minutes and record user interaction -> resets countdown to full 5 min
+    currentTime += 4 * 60 * 1000;
+    await jest.advanceTimersByTimeAsync(4 * 60 * 1000);
+    expect(signOut).not.toHaveBeenCalled();
+
+    controller.recordActivity();
+
+    // Advance another 4 minutes (8 minutes total, only 4 since interaction) -> still signed in
+    currentTime += 4 * 60 * 1000;
+    await jest.advanceTimersByTimeAsync(4 * 60 * 1000);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(onSessionExpired).not.toHaveBeenCalled();
+
+    // Advance final 1 minute (5 minutes since last interaction) -> triggers auto-logout
+    currentTime += 60 * 1000;
+    await jest.advanceTimersByTimeAsync(60 * 1000);
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(onSessionExpired).toHaveBeenCalledWith(SESSION_EXPIRED_NOTICE);
+    expect(store.size).toBe(0);
+  });
+
+  it('purges all tracked and chunked session tokens plus lastActiveAt from SecureStore', async () => {
+    const { store, driver } = createMemorySecureStore([
       ['sp_auth_tracked_keys', JSON.stringify(['sb-proj-auth-token'])],
       ['sb-proj-auth-token__chunks', '2'],
       ['sb-proj-auth-token__chunk_0', 'part0'],
       ['sb-proj-auth-token__chunk_1', 'part1'],
       ['sb-proj-auth-token', 'part0part1'],
+      [LAST_ACTIVE_AT_KEY, '1700000000000'],
     ]);
 
-    await purgeAllAuthSecureStore({
-      getItemAsync: async (k) => store.get(k) ?? null,
-      setItemAsync: async (k, v) => {
-        store.set(k, v);
-      },
-      deleteItemAsync: async (k) => {
-        store.delete(k);
-      },
-    });
+    await purgeAllAuthSecureStore(driver);
 
     expect(store.size).toBe(0);
   });

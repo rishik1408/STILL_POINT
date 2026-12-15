@@ -172,13 +172,11 @@ const styles = StyleSheet.create({
   },
   wordmark: {
     fontFamily: FONT_FAMILIES.headingExtraBold,
-    fontWeight: FONT_WEIGHTS.extrabold,
     letterSpacing: -0.5,
     textTransform: 'uppercase',
   },
   subtitle: {
     fontFamily: FONT_FAMILIES.sansSemiBold,
-    fontWeight: FONT_WEIGHTS.semibold,
     letterSpacing: 1.4,
     textTransform: 'uppercase',
     marginTop: 2,

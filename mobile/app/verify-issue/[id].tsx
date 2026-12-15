@@ -538,14 +538,12 @@ const styles = StyleSheet.create({
   topBarEyebrow: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 9,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.moss,
     letterSpacing: 1,
   },
   topBarTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   topBarSpacer: {
@@ -579,13 +577,11 @@ const styles = StyleSheet.create({
   issueTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.lg,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   issueCategory: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.moss,
     textTransform: 'uppercase',
   },
@@ -603,7 +599,6 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.moss,
     textTransform: 'uppercase',
     letterSpacing: 0.7,
@@ -631,8 +626,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   capturePromptText: {
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   capturedWrap: {
@@ -670,8 +665,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.linenLight,
   },
   retakeText: {
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   pillList: {
@@ -690,8 +685,8 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bark,
   },
   pillOptionText: {
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   pillOptionTextSelected: {
@@ -705,6 +700,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.stone,
     paddingHorizontal: 12,
     paddingVertical: 10,
+    fontFamily: FONT_FAMILIES.sans,
     fontSize: FONT_SIZES.md,
     color: COLORS.bark,
     textAlignVertical: 'top',
@@ -735,7 +731,6 @@ const styles = StyleSheet.create({
   successTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.xl,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   successMeta: {
@@ -761,9 +756,8 @@ const styles = StyleSheet.create({
   },
   aiBlockText: {
     flex: 1,
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.dangerText,
   },
   submitRow: {

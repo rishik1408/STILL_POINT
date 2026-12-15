@@ -499,14 +499,13 @@ const styles = StyleSheet.create({
     borderColor: COLORS.bark,
   },
   pillText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansMedium,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.medium,
     color: COLORS.moss,
   },
   pillTextActive: {
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     color: COLORS.stone,
-    fontWeight: FONT_WEIGHTS.semibold,
   },
   pillDivider: {
     width: 1,
@@ -521,9 +520,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(197, 138, 102, 0.16)',
   },
   resetPillText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.clayText,
   },
   mapContainer: {
@@ -551,9 +549,8 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   loadingBadgeText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
   },
   recenterBtn: {
@@ -594,9 +591,8 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
   },
   fabText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
   },
 });

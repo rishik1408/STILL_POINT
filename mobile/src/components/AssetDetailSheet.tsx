@@ -351,7 +351,6 @@ const styles = StyleSheet.create({
   idText: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.moss,
   },
   closeBtn: {
@@ -406,9 +405,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(38, 48, 42, 0.82)',
   },
   stageTagText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: 10,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
   },
   section: {
@@ -421,16 +419,14 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   categoryTag: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
     textTransform: 'capitalize',
   },
   mainTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.lg,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
     lineHeight: 24,
   },
@@ -482,9 +478,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(168, 72, 53, 0.25)',
   },
   metaCellLabel: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.sage,
     textTransform: 'uppercase',
     letterSpacing: 0.8,
@@ -492,13 +487,11 @@ const styles = StyleSheet.create({
   metaCellValue: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   sectionLabel: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
     marginBottom: 4,
   },
@@ -532,9 +525,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   timelineTitle: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   timelineDate: {
@@ -551,7 +543,6 @@ const styles = StyleSheet.create({
   auditInline: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 10,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
     marginTop: 2,
   },

@@ -1,8 +1,8 @@
 // ============================================================
 // STILL POINT Mobile Supabase Client with expo-secure-store
-// Uses chunked SecureStore persistence in-session while disabling
-// persistent auto-login across restarts and supporting full purge
-// on app background / exit.
+// Uses chunked SecureStore persistence so brief app switches
+// preserve sessions, while supporting full token purge on
+// sign-out or 5-minute inactivity expiration.
 // ============================================================
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -11,6 +11,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@/lib/config';
 
 const SECURE_STORE_CHUNK_SIZE = 1800;
 const TRACKED_KEYS_INDEX = 'sp_auth_tracked_keys';
+export const LAST_ACTIVE_AT_KEY = 'sp_auth_last_active_at';
 
 export interface SecureStorageDriver {
   getItemAsync(key: string): Promise<string | null>;
@@ -163,6 +164,46 @@ export async function purgeAllAuthSecureStore(
   } catch {
     // Ignore cleanup errors
   }
+  try {
+    await driver.deleteItemAsync(LAST_ACTIVE_AT_KEY);
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export async function saveLastActiveAt(
+  timestampMs: number,
+  driver: SecureStorageDriver = SecureStore
+): Promise<void> {
+  if (!Number.isFinite(timestampMs) || timestampMs <= 0) return;
+  try {
+    await driver.setItemAsync(LAST_ACTIVE_AT_KEY, String(Math.floor(timestampMs)));
+  } catch {
+    // Best-effort persistence
+  }
+}
+
+export async function loadLastActiveAt(
+  driver: SecureStorageDriver = SecureStore
+): Promise<number | null> {
+  try {
+    const raw = await driver.getItemAsync(LAST_ACTIVE_AT_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearLastActiveAt(
+  driver: SecureStorageDriver = SecureStore
+): Promise<void> {
+  try {
+    await driver.deleteItemAsync(LAST_ACTIVE_AT_KEY);
+  } catch {
+    // Best-effort cleanup
+  }
 }
 
 let clientInstance: SupabaseClient | null = null;
@@ -181,8 +222,8 @@ export function getSupabaseClient(): SupabaseClient {
   clientInstance = createClient(validUrl, validKey, {
     auth: {
       storage: ExpoSecureStoreAdapter,
-      autoRefreshToken: false,
-      persistSession: false,
+      autoRefreshToken: true,
+      persistSession: true,
       detectSessionInUrl: false,
     },
   });

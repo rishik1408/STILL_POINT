@@ -4,8 +4,9 @@
 // Strictly blocks 'official' accounts with an inline notice.
 // ============================================================
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -45,6 +46,8 @@ export default function LoginScreen() {
     signUpCitizen,
     officialBlockNotice,
     clearOfficialBlockNotice,
+    sessionExpiredNotice,
+    clearSessionExpiredNotice,
   } = useAuth();
 
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
@@ -54,13 +57,16 @@ export default function LoginScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const passwordInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   const supabaseReady = isSupabaseConfigured();
 
   const handleSubmit = async () => {
+    Keyboard.dismiss();
     setErrorMsg(null);
     setSuccessMsg(null);
     clearOfficialBlockNotice();
+    clearSessionExpiredNotice();
 
     if (!email.trim() || !password.trim()) {
       setErrorMsg('Enter email and password.');
@@ -85,8 +91,10 @@ export default function LoginScreen() {
 
     setSubmitting(true);
     try {
+      console.log('[login] Submitting auth mode:', mode, 'supabaseReady:', supabaseReady);
       if (mode === 'signin') {
         const res = await signInWithPassword(email, password);
+        console.log('[login] signInWithPassword result:', JSON.stringify(res));
         if (res.blockedOfficial) {
           return;
         }
@@ -97,6 +105,7 @@ export default function LoginScreen() {
         router.replace('/(tabs)/map');
       } else {
         const res = await signUpCitizen(email, password, fullName);
+        console.log('[login] signUpCitizen result:', JSON.stringify(res));
         if (res.error) {
           setErrorMsg(res.error);
           return;
@@ -108,6 +117,10 @@ export default function LoginScreen() {
         }
         router.replace('/(tabs)/map');
       }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in.';
+      console.error('[login] handleSubmit exception:', msg);
+      setErrorMsg(msg);
     } finally {
       setSubmitting(false);
     }
@@ -155,6 +168,13 @@ export default function LoginScreen() {
                 onPress={clearOfficialBlockNotice}
                 style={styles.dismissBtn}
               />
+            </View>
+          ) : null}
+
+          {sessionExpiredNotice ? (
+            <View style={styles.envNotice}>
+              <AlertCircle size={14} color={COLORS.clayText} />
+              <Text style={styles.envNoticeText}>{sessionExpiredNotice}</Text>
             </View>
           ) : null}
 
@@ -235,32 +255,37 @@ export default function LoginScreen() {
                 <Text style={styles.inputLabel}>Email</Text>
                 <View style={styles.inputRow}>
                   <Mail size={16} color={COLORS.moss} />
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="you@example.com"
-                    placeholderTextColor={COLORS.sage}
-                    value={email}
-                    onChangeText={setEmail}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    autoComplete="email"
-                  />
+                    <TextInput
+                      style={styles.textInput}
+                      placeholder="you@example.com"
+                      placeholderTextColor={COLORS.sage}
+                      value={email}
+                      onChangeText={setEmail}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                      autoComplete="email"
+                      returnKeyType="next"
+                      onSubmitEditing={() => passwordInputRef.current?.focus()}
+                    />
+                  </View>
                 </View>
-              </View>
 
-              <View style={styles.inputGroup}>
-                <Text style={styles.inputLabel}>Password</Text>
-                <View style={styles.inputRow}>
-                  <Lock size={16} color={COLORS.moss} />
-                  <TextInput
-                    style={styles.textInput}
-                    placeholder="••••••••"
-                    placeholderTextColor={COLORS.sage}
-                    value={password}
-                    onChangeText={setPassword}
-                    secureTextEntry
-                    autoComplete="password"
-                  />
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Password</Text>
+                  <View style={styles.inputRow}>
+                    <Lock size={16} color={COLORS.moss} />
+                    <TextInput
+                      ref={passwordInputRef}
+                      style={styles.textInput}
+                      placeholder="••••••••"
+                      placeholderTextColor={COLORS.sage}
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry
+                      autoComplete="password"
+                      returnKeyType="go"
+                      onSubmitEditing={handleSubmit}
+                    />
                 </View>
               </View>
 
@@ -302,17 +327,19 @@ const styles = StyleSheet.create({
   brandWordmark: {
     fontFamily: FONT_FAMILIES.headingExtraBold,
     fontSize: FONT_SIZES['2xl'],
-    fontWeight: FONT_WEIGHTS.extrabold,
     color: COLORS.bark,
-    letterSpacing: -0.5,
+    letterSpacing: 0,
+    width: '100%',
+    textAlign: 'center',
     marginTop: 8,
   },
   brandCaption: {
-    fontFamily: FONT_FAMILIES.mono,
-    fontSize: FONT_SIZES.xs,
+    fontFamily: FONT_FAMILIES.sansMedium,
+    fontSize: FONT_SIZES.md,
     color: COLORS.moss,
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
+    letterSpacing: 0,
+    width: '100%',
+    textAlign: 'center',
   },
   officialBlockCard: {
     backgroundColor: 'rgba(168, 72, 53, 0.08)',
@@ -339,7 +366,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.dangerText,
   },
   officialMessage: {
@@ -395,13 +421,11 @@ const styles = StyleSheet.create({
   segmentText: {
     fontFamily: FONT_FAMILIES.sansMedium,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.medium,
     color: COLORS.moss,
   },
   segmentTextActive: {
     fontFamily: FONT_FAMILIES.sansSemiBold,
     color: COLORS.bark,
-    fontWeight: FONT_WEIGHTS.semibold,
   },
   errorBox: {
     flexDirection: 'row',
@@ -442,9 +466,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   inputLabel: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
   },
   inputRow: {

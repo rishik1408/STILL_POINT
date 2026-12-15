@@ -347,13 +347,11 @@ const styles = StyleSheet.create({
   pillText: {
     fontFamily: FONT_FAMILIES.sansMedium,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.medium,
     color: COLORS.moss,
   },
   pillTextActive: {
     fontFamily: FONT_FAMILIES.sansSemiBold,
     color: COLORS.stone,
-    fontWeight: FONT_WEIGHTS.semibold,
   },
   assetCard: {
     padding: 0,
@@ -395,7 +393,6 @@ const styles = StyleSheet.create({
   assetName: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
     lineHeight: 19,
   },
@@ -415,9 +412,8 @@ const styles = StyleSheet.create({
     color: COLORS.sage,
   },
   statusCue: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
   },
   scorePill: {
     minWidth: 34,
@@ -432,7 +428,6 @@ const styles = StyleSheet.create({
   scoreValue: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
   },
   progressTrack: {
     height: 3,

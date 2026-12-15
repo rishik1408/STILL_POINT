@@ -2,12 +2,12 @@
 // STILL POINT Mobile Root Layout (Expo Router)
 // - Loads website Google Fonts (Plus Jakarta Sans, Inter, JetBrains Mono)
 // - Plays branded StartupSplash seamlessly from expo-splash-screen
-// - Enforces auto-logout / login reset on app backgrounding
+// - Resets the 5-minute inactivity timer on root touch interactions
 // - Manages offline queue auto-sync & 100m proximity floating badge
 // ============================================================
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
@@ -60,7 +60,7 @@ import {
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
-  const { user, loading } = useAuth();
+  const { user, loading, recordUserActivity } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -116,17 +116,13 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     };
   }, []);
 
-  // Immediately reset navigation to /login whenever the app moves to background
+  // Clear proximity/deep-link state when signed out (including after 5-min inactivity timeout)
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'background') {
-        setPendingIssueId(null);
-        setActiveMatch(null);
-        router.replace('/login');
-      }
-    });
-    return () => sub.remove();
-  }, [router]);
+    if (!user) {
+      setPendingIssueId(null);
+      setActiveMatch(null);
+    }
+  }, [user]);
 
   // Enforce route guard & execute notification deep-link once auth resolves
   useEffect(() => {
@@ -193,7 +189,16 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     : '';
 
   return (
-    <View style={styles.rootContainer}>
+    <View
+      style={styles.rootContainer}
+      onStartShouldSetResponderCapture={() => {
+        if (user) recordUserActivity();
+        return false;
+      }}
+      onTouchStart={() => {
+        if (user) recordUserActivity();
+      }}
+    >
       <Stack
         screenOptions={{
           headerShown: false,
@@ -270,7 +275,6 @@ const styles = StyleSheet.create({
   proximityText: {
     fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
   },
 });

@@ -1095,9 +1095,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   queueBannerTitle: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   queueItemsList: {
@@ -1173,7 +1172,6 @@ const styles = StyleSheet.create({
   captureHeadline: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   photoPreviewBox: {
@@ -1200,9 +1198,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(38, 48, 42, 0.82)',
   },
   retakeText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.stone,
   },
   locationStrip: {
@@ -1240,9 +1237,8 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   editLinkText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.clayText,
   },
   coordInputs: {
@@ -1253,9 +1249,8 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.linen,
   },
   coordLabel: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xxs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
     marginBottom: 4,
   },
@@ -1284,9 +1279,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   analyzingTitle: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
   },
   stepBody: {
@@ -1307,16 +1301,14 @@ const styles = StyleSheet.create({
   detectionPillText: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: 10,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
   },
   fieldGroup: {
     gap: 6,
   },
   fieldLabel: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
   },
   categoryGrid: {
@@ -1337,14 +1329,13 @@ const styles = StyleSheet.create({
     borderColor: COLORS.bark,
   },
   categoryChipText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansMedium,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.medium,
     color: COLORS.bark,
   },
   categoryChipTextActive: {
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     color: COLORS.stone,
-    fontWeight: FONT_WEIGHTS.semibold,
   },
   severityRow: {
     flexDirection: 'row',
@@ -1366,7 +1357,6 @@ const styles = StyleSheet.create({
   sevBtnText: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   sevBtnTextActive: {
@@ -1392,18 +1382,16 @@ const styles = StyleSheet.create({
   },
   zoneName: {
     flex: 1,
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   noticeToggle: {
     alignSelf: 'flex-start',
   },
   noticeToggleText: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.moss,
     textDecorationLine: 'underline',
   },
@@ -1436,9 +1424,8 @@ const styles = StyleSheet.create({
   },
   aiBlockText: {
     flex: 1,
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.dangerText,
   },
   lockBtn: {
@@ -1473,13 +1460,11 @@ const styles = StyleSheet.create({
   confirmTitle: {
     fontFamily: FONT_FAMILIES.serif,
     fontSize: FONT_SIZES.xl,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.bark,
   },
   confirmRef: {
     fontFamily: FONT_FAMILIES.mono,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
     color: COLORS.clayText,
   },
   summaryList: {
@@ -1503,9 +1488,8 @@ const styles = StyleSheet.create({
     color: COLORS.moss,
   },
   summaryVal: {
-    fontFamily: FONT_FAMILIES.sans,
+    fontFamily: FONT_FAMILIES.sansSemiBold,
     fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
     color: COLORS.bark,
   },
   confirmActions: {

@@ -402,6 +402,7 @@ export async function configureProximityNotifications(): Promise<void> {
 
     if (
       Platform.OS === 'android' &&
+      !isExpoGoRuntime() &&
       typeof Notifications?.setNotificationChannelAsync === 'function'
     ) {
       await Notifications.setNotificationChannelAsync(PROXIMITY_NOTIFICATION_CHANNEL_ID, {
@@ -468,12 +469,10 @@ export async function registerBackgroundGeofences(
     if (!taskManagerAvailable) return false;
 
     const currentBg = await Location.getBackgroundPermissionsAsync();
-    let granted = currentBg.status === 'granted';
-    if (!granted && currentBg.canAskAgain !== false) {
-      const requestedBg = await Location.requestBackgroundPermissionsAsync();
-      granted = requestedBg.status === 'granted';
+    if (currentBg.status !== 'granted') {
+      // Do not launch Android Settings automatically on sign-in, which backgrounds the app
+      return false;
     }
-    if (!granted) return false;
 
     const normalizedUser = currentUserId ? currentUserId.trim().toLowerCase() : null;
     const candidates: Array<{ region: Location.LocationRegion; distanceMeters: number }> = [];

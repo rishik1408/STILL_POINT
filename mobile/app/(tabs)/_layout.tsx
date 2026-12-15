@@ -88,7 +88,6 @@ export default function CitizenTabsLayout() {
         tabBarLabelStyle: {
           fontFamily: FONT_FAMILIES.sansSemiBold,
           fontSize: 10,
-          fontWeight: FONT_WEIGHTS.semibold,
           marginTop: 2,
         },
       }}
@@ -144,9 +143,8 @@ const styles = StyleSheet.create({
   brandTitle: {
     fontFamily: FONT_FAMILIES.headingExtraBold,
     fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.extrabold,
     color: COLORS.bark,
-    letterSpacing: -0.3,
+    letterSpacing: 0,
   },
   signOutBtn: {
     width: 34,
