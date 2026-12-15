@@ -15,7 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Search } from 'lucide-react-native';
 import { AssetDetailSheet } from '@/components/AssetDetailSheet';
 import { StillPointLogo } from '@/components/StillPointLogo';
@@ -81,6 +81,12 @@ export default function AssetRegistryScreen() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadData();
+    }, [loadData])
+  );
 
   const assetStatsMap = useMemo(() => {
     const map: Record<string, { openCount: number; fixedCount: number; latestIssue?: Issue }> = {};

@@ -88,6 +88,11 @@ export async function processOfflineDraft(
 
   // 2. Upload queued watermarked JPEG to Supabase Storage ('infrastructure-media')
   const uploadRes = await uploadFn(draft.photoUri, 'issues');
+  if (!uploadRes.success || !uploadRes.publicUrl) {
+    throw new Error(
+      uploadRes.error || 'Failed to upload queued report photo to Supabase Storage.'
+    );
+  }
 
   // 3. Run Vision Transformer / AI structural triage
   const combinedNotes = [

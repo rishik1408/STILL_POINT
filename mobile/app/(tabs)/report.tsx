@@ -48,6 +48,7 @@ import {
 } from '@/lib/ai-service';
 import {
   createIssue,
+  fetchAssets,
   findNearestAsset,
   queueOutboxNotice,
   routeIssueToAuthority,
@@ -180,8 +181,20 @@ export default function ReportDefectScreen() {
             if (summary.processedIds.length > 0) {
               refreshPendingQueue();
             }
+            if (summary.syncedCount > 0) {
+              setOfflineSavedBanner(
+                `Synced ${summary.syncedCount} offline report${summary.syncedCount > 1 ? 's' : ''}.`
+              );
+            }
+            if (summary.failedCount > 0 && summary.errors[0]?.error) {
+              setStepError(summary.errors[0].error);
+            }
           })
-          .catch(() => {});
+          .catch((err) => {
+            setStepError(
+              err instanceof Error ? err.message : 'Unable to auto-sync offline reports.'
+            );
+          });
       }
     });
     return unsub;
@@ -476,14 +489,21 @@ export default function ReportDefectScreen() {
       let uploadedUrl: string | null = null;
       if (photoUri) {
         const uploadRes = await uploadMediaFromUri(photoUri, 'issues');
-        if (uploadRes.success && uploadRes.publicUrl) {
-          uploadedUrl = uploadRes.publicUrl;
+        if (!uploadRes.success || !uploadRes.publicUrl) {
+          const uploadErrorMsg =
+            uploadRes.error || 'Failed to upload photo to Supabase Storage.';
+          console.error('[report] uploadMediaFromUri failed:', uploadErrorMsg);
+          setStepError(uploadErrorMsg);
+          Alert.alert('Photo Upload Failed', uploadErrorMsg);
+          return;
         }
+        uploadedUrl = uploadRes.publicUrl;
       }
 
       const nextDays = verifiedSeverity >= 3 ? 14 : 30;
       const slaDue = new Date(Date.now() + nextDays * 86400000).toISOString();
-      const nearestAsset = findNearestAsset(coords.lat, coords.lng);
+      const liveAssets = await fetchAssets().catch(() => []);
+      const nearestAsset = findNearestAsset(coords.lat, coords.lng, liveAssets);
 
       let finalSubject = emailSubject;
       let finalBody = emailBody;
@@ -534,24 +554,40 @@ export default function ReportDefectScreen() {
         },
       });
 
-      const finalTicketId = createRes.issue?.id || generatedTicketId;
+      if (!createRes.success || !createRes.issue?.id) {
+        const submitErrorMsg =
+          createRes.error || 'Failed to sync defect report to Supabase.';
+        console.error('[report] createIssue failed:', submitErrorMsg);
+        setStepError(submitErrorMsg);
+        Alert.alert('Submission Failed', submitErrorMsg);
+        return;
+      }
+
+      const finalTicketId = createRes.issue.id;
       setGeneratedTicketId(finalTicketId);
 
-      if (createRes.issue?.id) {
-        await queueOutboxNotice({
-          issueId: createRes.issue.id,
-          toEmail: mappedAuthority?.email || DEFAULT_BBMP_AUTHORITY.email,
-          subject: finalSubject,
-          body: finalBody,
-          status: 'sent',
-        });
+      const outboxRes = await queueOutboxNotice({
+        issueId: finalTicketId,
+        toEmail: mappedAuthority?.email || DEFAULT_BBMP_AUTHORITY.email,
+        subject: finalSubject,
+        body: finalBody,
+        status: 'sent',
+      });
+      if (!outboxRes.success) {
+        console.warn('[report] queueOutboxNotice warning:', outboxRes.error);
+      }
+
+      if (createRes.warning) {
+        setStepError(createRes.warning);
       }
 
       setCurrentStep(2);
     } catch (err) {
-      setStepError(
-        err instanceof Error ? err.message : 'Unable to submit report.'
-      );
+      const message =
+        err instanceof Error ? err.message : 'Unable to submit report.';
+      console.error('[report] dispatchAndSubmit exception:', message);
+      setStepError(message);
+      Alert.alert('Submission Failed', message);
     } finally {
       setIsSubmitting(false);
     }

@@ -15,7 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import {
   Crosshair,
@@ -45,6 +45,7 @@ import {
   isAllowedWebViewUrl,
   sanitizeForInlineScriptJson,
 } from '@/lib/security';
+import { getSupabaseClient } from '@/lib/supabase';
 import {
   COLORS,
   FONT_FAMILIES,
@@ -113,7 +114,36 @@ export default function CitizenMapScreen() {
 
   useEffect(() => {
     loadMapData();
+
+    const supabase = getSupabaseClient();
+    const channel = supabase
+      .channel('mobile-map-issues-live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'issues' },
+        () => {
+          void loadMapData();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'media' },
+        () => {
+          void loadMapData();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
   }, [loadMapData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadMapData();
+    }, [loadMapData])
+  );
 
   // Subscribe to live user GPS coordinates from proximity monitoring
   useEffect(() => {

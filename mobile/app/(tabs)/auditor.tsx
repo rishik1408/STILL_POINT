@@ -14,6 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
 import {
   AlertTriangle,
@@ -79,6 +80,12 @@ export default function AuditorScreen() {
   useEffect(() => {
     loadIssues();
   }, [loadIssues]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadIssues();
+    }, [loadIssues])
+  );
 
   const pendingAuditIssues = issues.filter(
     (i) => i.status === 'Repair Claimed' || i.status === 'Verified Closed'

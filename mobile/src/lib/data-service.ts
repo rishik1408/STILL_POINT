@@ -61,6 +61,24 @@ export interface CreateIssueInput {
   initial_notes?: string | null;
 }
 
+export function buildEwktPoint(lat: number, lng: number): string {
+  return `SRID=4326;POINT(${lng} ${lat})`;
+}
+
+export function formatSupabaseError(
+  error:
+    | { code?: string | null; message?: string | null; hint?: string | null }
+    | null
+    | undefined,
+  fallback: string
+): string {
+  if (!error) return fallback;
+  const msg = (error.message || '').trim() || fallback;
+  const code = error.code ? `[${error.code}] ` : '';
+  const hint = error.hint ? ` (${error.hint})` : '';
+  return `${code}${msg}${hint}`;
+}
+
 /**
  * Robust extraction of lat/lng from any PostGIS Point representation
  */
@@ -263,8 +281,17 @@ export async function fetchIssues(filter?: IssueFilter): Promise<Issue[]> {
 
     const { data, error } = await query;
 
+    const hasActiveFilter = Boolean(
+      filter &&
+        ((filter.status && filter.status !== 'all') ||
+          (filter.severity && filter.severity !== 'all') ||
+          (filter.category && filter.category !== 'all') ||
+          (filter.authorityId && filter.authorityId !== 'all') ||
+          (filter.assetId && filter.assetId !== 'all'))
+    );
+
     let issues: Issue[];
-    if (error || !data || !Array.isArray(data) || data.length === 0) {
+    if (error || !data || !Array.isArray(data) || (!hasActiveFilter && data.length === 0)) {
       if (error) console.warn('[mobile data-service] fetchIssues fallback:', error.message);
       issues = [...BBMP_FALLBACK_ISSUES];
       if (filter) {
@@ -423,7 +450,28 @@ export async function queueOutboxNotice(input: {
 }
 
 /**
- * Uploads a local JPEG image URI to Supabase Storage bucket 'infrastructure-media'.
+ * Reads bytes from a local Expo file:// URI or Android content:// URI.
+ */
+async function readImageBytesFromUri(normalizedUri: string): Promise<ArrayBuffer> {
+  try {
+    const localFile = new File(normalizedUri);
+    const buffer = await localFile.arrayBuffer();
+    if (buffer.byteLength > 0) {
+      return buffer;
+    }
+  } catch {
+    // Fall back to fetch() for content:// or platform-managed URIs
+  }
+
+  const response = await fetch(normalizedUri);
+  if (!response.ok) {
+    throw new Error(`Unable to read image file (HTTP ${response.status}).`);
+  }
+  return response.arrayBuffer();
+}
+
+/**
+ * Uploads a local JPEG/PNG/WebP image URI to Supabase Storage bucket 'infrastructure-media'.
  */
 export async function uploadMediaFromUri(
   fileUri: string,
@@ -436,9 +484,27 @@ export async function uploadMediaFromUri(
     }
 
     const supabase = getSupabaseClient();
+    if (typeof supabase.auth?.getSession === 'function') {
+      const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+      if (sessionErr) {
+        return {
+          success: false,
+          error: `Authentication check failed before photo upload: ${sessionErr.message}`,
+        };
+      }
+      if (!sessionData?.session?.user && typeof supabase.auth?.getUser === 'function') {
+        const { data: authData } = await supabase.auth.getUser();
+        if (!authData?.user) {
+          return {
+            success: false,
+            error: 'Your session expired before photo upload. Please sign in again.',
+          };
+        }
+      }
+    }
+
     const normalizedUri = fileUri.startsWith('/') ? `file://${fileUri}` : fileUri;
-    const localFile = new File(normalizedUri);
-    const buffer = await localFile.arrayBuffer();
+    const buffer = await readImageBytesFromUri(normalizedUri);
     const headerBytes = new Uint8Array(buffer.slice(0, 64));
     const validation = validateRasterImageUpload({
       uri: normalizedUri,
@@ -465,14 +531,28 @@ export async function uploadMediaFromUri(
       });
 
     if (uploadErr) {
-      return { success: false, error: uploadErr.message };
+      return {
+        success: false,
+        error: `Storage upload failed: ${formatSupabaseError(
+          uploadErr as { code?: string; message?: string },
+          'Unable to upload photo to infrastructure-media.'
+        )}`,
+      };
     }
 
     const { data: urlData } = supabase.storage
       .from('infrastructure-media')
       .getPublicUrl(filename);
 
-    return { success: true, publicUrl: urlData.publicUrl };
+    const publicUrl = urlData?.publicUrl || '';
+    if (!publicUrl.startsWith('http')) {
+      return {
+        success: false,
+        error: 'Supabase Storage returned an invalid public image URL.',
+      };
+    }
+
+    return { success: true, publicUrl };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Storage upload failed';
     return { success: false, error: message };
@@ -481,25 +561,55 @@ export async function uploadMediaFromUri(
 
 /**
  * Inserts real issue into issues table, links media, and logs initial status_update.
+ * Strictly maps top-level fields to public.issues schema columns so unmigrated metadata
+ * (such as ai_override or triage flags) remains safely inside JSONB payloads.
  */
 export async function createIssue(
   data: CreateIssueInput
-): Promise<{ success: boolean; issue?: Issue; error?: string }> {
+): Promise<{ success: boolean; issue?: Issue; error?: string; warning?: string }> {
   try {
     const supabase = getSupabaseClient();
-    const { data: authData } = await supabase.auth.getUser();
-    const reportedBy = data.reported_by ?? authData.user?.id ?? null;
+    let reportedBy = data.reported_by ?? null;
 
+    if (!reportedBy) {
+      if (typeof supabase.auth?.getSession === 'function') {
+        const { data: sessionData, error: sessionErr } = await supabase.auth.getSession();
+        if (sessionErr) {
+          return {
+            success: false,
+            error: `Authentication check failed: ${sessionErr.message}`,
+          };
+        }
+        reportedBy = sessionData?.session?.user?.id ?? null;
+      }
+
+      if (!reportedBy && typeof supabase.auth?.getUser === 'function') {
+        const { data: authData } = await supabase.auth.getUser();
+        reportedBy = authData?.user?.id ?? null;
+      }
+    }
+
+    if (!reportedBy) {
+      return {
+        success: false,
+        error: 'Your session is not authenticated. Please sign in again before submitting.',
+      };
+    }
+
+    const clampedSeverity = Math.min(
+      4,
+      Math.max(1, Math.round(Number(data.severity) || 2))
+    );
     const slaDue =
       data.sla_due_at ||
-      new Date(Date.now() + (data.severity === 4 ? 14 : 30) * 86400000).toISOString();
+      new Date(Date.now() + (clampedSeverity >= 3 ? 14 : 30) * 86400000).toISOString();
 
     const insertPayload: Record<string, unknown> = {
       asset_id: data.asset_id || null,
       reported_by: reportedBy,
       authority_id: data.authority_id || null,
       category: data.category,
-      severity: data.severity,
+      severity: clampedSeverity,
       status: data.status || 'Reported',
       ai_raw_json: data.ai_raw_json || null,
       human_final_json: data.human_final_json || null,
@@ -507,8 +617,13 @@ export async function createIssue(
       escalation_count: 0,
     };
 
-    if (data.lat !== undefined && data.lng !== undefined) {
-      insertPayload.geom = `POINT(${data.lng} ${data.lat})`;
+    if (
+      typeof data.lat === 'number' &&
+      Number.isFinite(data.lat) &&
+      typeof data.lng === 'number' &&
+      Number.isFinite(data.lng)
+    ) {
+      insertPayload.geom = buildEwktPoint(data.lat, data.lng);
     }
 
     const { data: inserted, error: insertError } = await supabase
@@ -518,10 +633,17 @@ export async function createIssue(
       .single();
 
     if (insertError) {
-      return { success: false, error: insertError.message };
+      return {
+        success: false,
+        error: formatSupabaseError(
+          insertError,
+          'Failed to create defect report in Supabase.'
+        ),
+      };
     }
 
     const newIssueId = inserted.id as string;
+    const childWarnings: string[] = [];
 
     if (data.media_url) {
       const mediaPayload: Record<string, unknown> = {
@@ -530,24 +652,42 @@ export async function createIssue(
         stage: data.media_stage || 'before',
         captured_at: new Date().toISOString(),
       };
-      if (data.lat !== undefined && data.lng !== undefined) {
-        mediaPayload.exif_geom = `POINT(${data.lng} ${data.lat})`;
+      if (
+        typeof data.lat === 'number' &&
+        Number.isFinite(data.lat) &&
+        typeof data.lng === 'number' &&
+        Number.isFinite(data.lng)
+      ) {
+        mediaPayload.exif_geom = buildEwktPoint(data.lat, data.lng);
       }
-      await supabase.from('media').insert(mediaPayload);
+      const { error: mediaErr } = await supabase.from('media').insert(mediaPayload);
+      if (mediaErr) {
+        console.warn('[mobile data-service] media insert warning:', mediaErr.message);
+        childWarnings.push(
+          `Media link failed: ${formatSupabaseError(mediaErr, 'Unable to attach image.')}`
+        );
+      }
     }
 
-    await supabase.from('status_updates').insert({
+    const { error: statusErr } = await supabase.from('status_updates').insert({
       issue_id: newIssueId,
       prev_status: null,
       new_status: data.status || 'Reported',
-      notes: data.initial_notes || 'Defect reported by citizen.',
+      notes: data.initial_notes || 'Defect reported via STILL POINT mobile app.',
       updated_by: reportedBy,
     });
+    if (statusErr) {
+      console.warn('[mobile data-service] status_updates insert warning:', statusErr.message);
+      childWarnings.push(
+        `Timeline log failed: ${formatSupabaseError(statusErr, 'Unable to log status update.')}`
+      );
+    }
 
     const fullIssue = await fetchIssueById(newIssueId);
     return {
       success: true,
       issue: fullIssue || normalizeIssue(inserted as Record<string, unknown>),
+      ...(childWarnings.length > 0 ? { warning: childWarnings.join(' | ') } : {}),
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error during issue creation';
@@ -573,10 +713,10 @@ export async function addIssueMedia(
       captured_at: new Date().toISOString(),
     };
     if (coords) {
-      payload.exif_geom = `POINT(${coords.lng} ${coords.lat})`;
+      payload.exif_geom = buildEwktPoint(coords.lat, coords.lng);
     }
     const { error } = await supabase.from('media').insert(payload);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: formatSupabaseError(error, 'Failed to save media record') };
     return { success: true };
   } catch (err) {
     return {
@@ -735,7 +875,7 @@ export async function submitExistingIssueVerificationUpdate(
         typeof input.lat === 'number' &&
         typeof input.lng === 'number'
       ) {
-        mediaPayload.exif_geom = `POINT(${input.lng} ${input.lat})`;
+        mediaPayload.exif_geom = buildEwktPoint(input.lat, input.lng);
       }
 
       const { error: mediaErr } = await supabase
