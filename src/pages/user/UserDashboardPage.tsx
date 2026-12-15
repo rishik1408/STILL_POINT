@@ -39,8 +39,8 @@ function loadStoredUpvotes(): Record<string, boolean> {
 
 export function UserDashboardPage() {
   const navigate = useNavigate();
-  const { user, profile, isDemo } = useAuth();
-  const isAuthenticated = Boolean(user || isDemo);
+  const { user, profile } = useAuth();
+  const isAuthenticated = Boolean(user);
 
   const [assets, setAssets] = useState<Asset[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);

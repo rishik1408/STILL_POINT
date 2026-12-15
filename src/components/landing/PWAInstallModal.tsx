@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/shared';
 import { StillPointLogo } from '@/components/ui/StillPointLogo';
+import { MOBILE_RELEASE } from '@/lib/constants';
 
 interface PWAInstallModalProps {
   isOpen: boolean;
@@ -83,38 +84,66 @@ export function PWAInstallModal({
 
           {/* Header */}
           <div className="flex items-center gap-4 pb-2 border-b border-[#E4E0D6]">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#26302A] shadow-md shrink-0">
-              <StillPointLogo size={28} variant="mark" inverted={true} />
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#26302A] shadow-md shrink-0 px-2">
+              <StillPointLogo size={14} variant="mark" inverted={true} imageClassName="w-7 h-auto" />
             </div>
             <div>
               <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#EDE9E0] text-[10px] font-bold uppercase tracking-wider text-[#C58A66] mb-0.5">
-                <span>Progressive Web App (PWA)</span>
+                <span>{MOBILE_RELEASE.version} Latest · Android &amp; PWA</span>
               </div>
               <h3 className="text-xl font-heading font-bold text-[#26302A]">
                 Get STILL POINT Mobile App
               </h3>
               <p className="text-xs text-[#5E6F63]">
-                Zero app store friction • Offline field capture • BBMP ward sync
+                Native Android APK ({MOBILE_RELEASE.version}) • Offline field capture • BBMP ward sync
               </p>
             </div>
           </div>
 
           {/* Primary Action Buttons */}
           <div className="space-y-3">
+            <a
+              href={MOBILE_RELEASE.apkUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-3.5 px-5 rounded-2xl bg-[#26302A] hover:bg-[#1D2520] text-white font-heading font-bold text-sm flex items-center justify-between gap-2.5 shadow-md hover:shadow-lg transition-all cursor-pointer"
+            >
+              <span className="flex items-center gap-2.5">
+                <Download className="h-5 w-5 text-[#C58A66]" />
+                <span>Download Android App ({MOBILE_RELEASE.version} APK)</span>
+              </span>
+              <span className="text-[11px] font-mono font-normal text-[#A3AD9C] shrink-0">
+                141.7 MB
+              </span>
+            </a>
+
+            <div className="flex items-center justify-between px-1 text-[11px] text-[#5E6F63]">
+              <span>Release: {MOBILE_RELEASE.name}</span>
+              <a
+                href={MOBILE_RELEASE.releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[#C58A66] hover:underline"
+              >
+                <span>View Release Notes</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+
             <button
               onClick={handleNativeInstall}
-              className="w-full py-3.5 px-5 rounded-2xl bg-[#C58A66] hover:bg-[#B37854] text-white font-heading font-bold text-sm flex items-center justify-center gap-2.5 shadow-md hover:shadow-lg transition-all cursor-pointer"
+              className="w-full py-3 px-5 rounded-2xl bg-[#C58A66] hover:bg-[#B37854] text-white font-heading font-bold text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-sm transition-all cursor-pointer"
             >
-              <Smartphone className="h-5 w-5" />
-              <span>Install App on this Device</span>
+              <Smartphone className="h-4 w-4" />
+              <span>Install Web App (PWA) on this Device</span>
             </button>
 
             <button
               onClick={handleDownload}
-              className="w-full py-3 px-5 rounded-2xl bg-white hover:bg-[#EDE9E0] text-[#26302A] border border-[#E4E0D6] font-medium text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
+              className="w-full py-2.5 px-5 rounded-2xl bg-white hover:bg-[#EDE9E0] text-[#26302A] border border-[#E4E0D6] font-medium text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
             >
               <Download className="h-4 w-4 text-[#C58A66]" />
-              <span>Download Mobile App Package (.html)</span>
+              <span>Download Offline Web Launcher (.html)</span>
             </button>
 
             {downloadSuccess && (
@@ -173,7 +202,7 @@ export function PWAInstallModal({
                     1
                   </div>
                   <p>
-                    Open STILL POINT in <strong>Google Chrome</strong> or <strong>Samsung Internet</strong>.
+                    Tap <strong>&ldquo;Download Android App ({MOBILE_RELEASE.version} APK)&rdquo;</strong> above to download <code className="px-1 py-0.5 rounded bg-[#EDE9E0] font-mono text-[11px]">app-release.apk</code>.
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
@@ -181,7 +210,7 @@ export function PWAInstallModal({
                     2
                   </div>
                   <p>
-                    Tap the <strong>"Install App on this Device"</strong> button above, or open the browser menu <strong>(⋮)</strong>.
+                    Open the downloaded APK and allow <strong>Install unknown apps</strong> for your browser if prompted.
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
@@ -189,7 +218,7 @@ export function PWAInstallModal({
                     3
                   </div>
                   <p>
-                    Tap <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>. An app icon appears on your home screen.
+                    Or tap <strong>&ldquo;Install Web App (PWA)&rdquo;</strong> in Chrome to add STILL POINT without installing an APK.
                   </p>
                 </div>
               </div>

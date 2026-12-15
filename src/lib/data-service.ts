@@ -216,7 +216,14 @@ function getStoredCustomIssues(): Issue[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(STORAGE_CUSTOM_ISSUES_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed: Issue[] = raw ? JSON.parse(raw) : [];
+    const cleaned = parsed.filter(
+      (i) => !i.id.startsWith('c-1795') && !i.id.startsWith('2626b9')
+    );
+    if (cleaned.length !== parsed.length) {
+      localStorage.setItem(STORAGE_CUSTOM_ISSUES_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
@@ -319,14 +326,36 @@ export async function fetchIssues(filter?: IssueFilter): Promise<Issue[]> {
     };
   });
 
-  // Merge custom issues (putting newly created ones at the top, deduplicating)
+  // Merge custom issues with remote baseIssues without losing media or newer status updates
   const combinedMap = new Map<string, Issue>();
-  for (const item of customIssues) {
+  for (const item of baseIssues) {
     combinedMap.set(item.id, item);
   }
-  for (const item of baseIssues) {
-    if (!combinedMap.has(item.id)) {
-      combinedMap.set(item.id, item);
+  for (const localItem of customIssues) {
+    const remoteItem = combinedMap.get(localItem.id);
+    if (!remoteItem) {
+      combinedMap.set(localItem.id, localItem);
+    } else {
+      const mergedMediaMap = new Map<string, Media>();
+      for (const m of remoteItem.media || []) {
+        mergedMediaMap.set(m.file_url || m.id, m);
+      }
+      for (const m of localItem.media || []) {
+        if (!mergedMediaMap.has(m.file_url || m.id)) {
+          mergedMediaMap.set(m.file_url || m.id, m);
+        }
+      }
+      const localNewer =
+        new Date(localItem.updated_at || 0).getTime() >=
+        new Date(remoteItem.updated_at || 0).getTime();
+      combinedMap.set(localItem.id, {
+        ...(localNewer ? localItem : remoteItem),
+        media: Array.from(mergedMediaMap.values()),
+        status_updates:
+          (localItem.status_updates?.length || 0) >= (remoteItem.status_updates?.length || 0)
+            ? localItem.status_updates
+            : remoteItem.status_updates,
+      });
     }
   }
 
@@ -578,6 +607,15 @@ export async function updateIssueStatus(
       id,
       (issue) => {
         const target = base || issue;
+        const mergedMediaMap = new Map<string, Media>();
+        for (const m of issue.media || []) {
+          mergedMediaMap.set(m.file_url || m.id, m);
+        }
+        for (const m of target.media || []) {
+          if (!mergedMediaMap.has(m.file_url || m.id)) {
+            mergedMediaMap.set(m.file_url || m.id, m);
+          }
+        }
         const newUpdate: StatusUpdate = {
           id: `su-${Date.now()}`,
           issue_id: id,
@@ -591,6 +629,7 @@ export async function updateIssueStatus(
         };
         return {
           ...target,
+          media: Array.from(mergedMediaMap.values()),
           status: newStatus,
           updated_at: nowIso,
           status_updates: [newUpdate, ...(target.status_updates || [])],

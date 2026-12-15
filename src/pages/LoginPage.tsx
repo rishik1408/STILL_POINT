@@ -9,7 +9,6 @@ import {
   Shield,
   User,
   ArrowRight,
-  Sparkles,
   AlertCircle,
   CheckCircle2,
   ArrowLeft,
@@ -33,7 +32,7 @@ const BENGALURU_WARD_AREAS = [
 export function LoginPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user, profile, isDemo, loginAsDemo, refreshProfile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
 
   const redirectParam = searchParams.get('redirect');
   const roleParam = searchParams.get('role');
@@ -63,11 +62,11 @@ export function LoginPage() {
 
   // If already authenticated and there is a valid redirect, forward immediately
   useEffect(() => {
-    if (!user && !isDemo) return;
+    if (!user) return;
     if (!redirectParam) return;
     if (redirectParam.startsWith('/official') && profile?.role !== 'official') return;
     navigate(redirectParam, { replace: true });
-  }, [user, isDemo, profile?.role, redirectParam, navigate]);
+  }, [user, profile?.role, redirectParam, navigate]);
 
   const resolveDestination = (resolvedRole: UserRole) => {
     if (redirectParam) {
@@ -156,7 +155,7 @@ export function LoginPage() {
       }
     } catch (err: any) {
       setErrorMsg(
-        err.message || 'Authentication failed. Please check credentials or try Demo mode.'
+        err.message || 'Authentication failed. Please check your email and password.'
       );
     } finally {
       setLoading(false);
@@ -257,46 +256,11 @@ export function LoginPage() {
                 <p className="text-[#5E6F63] mt-0.5">
                   {isReportRedirect
                     ? 'Please log in or create an account with your basic contact details before uploading defect photos.'
-                    : 'Sign in with a Municipal Official account (or use Demo Official below) to access the Ward Command Console.'}
+                    : 'Sign in with your BBMP-issued Municipal Official credentials to access the Ward Command Console.'}
                 </p>
               </div>
             </div>
           )}
-
-          {/* Instant Demo Switcher Banner */}
-          <div className="mb-5 p-4 rounded-2xl bg-[#EDE9E0]/90 border border-[#E4E0D6] space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#C58A66]" />
-                <span className="text-xs font-bold text-[#26302A]">
-                  1-Click Instant Demo Access
-                </span>
-              </div>
-              <span className="text-[10px] font-mono text-[#5E6F63]">No password needed</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => loginAsDemo('user', redirectParam)}
-                className="gap-1.5 border-[#D5CFBE] bg-white text-xs hover:bg-[#FAF9F5]"
-              >
-                <User className="w-3.5 h-3.5 text-[#C58A66]" />
-                <span>Demo Citizen</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => loginAsDemo('official', redirectParam)}
-                className="gap-1.5 border-[#D5CFBE] bg-white text-xs hover:bg-[#FAF9F5]"
-              >
-                <Shield className="w-3.5 h-3.5 text-[#5E6F63]" />
-                <span>Demo Official</span>
-              </Button>
-            </div>
-          </div>
 
           {/* Auth Form Card */}
           <Card variant="white" className="p-6 sm:p-8 space-y-5 border-[#E4E0D6] shadow-sm">
@@ -341,7 +305,7 @@ export function LoginPage() {
               <div className="p-3 rounded-xl bg-[#26302A]/5 border border-[#26302A]/15 text-[#26302A] text-xs flex items-start gap-2">
                 <Lock className="w-4 h-4 text-[#5E6F63] shrink-0 mt-0.5" />
                 <span>
-                  Official portal sign-up is disabled. Sign in with BBMP-issued credentials (or Demo Official above).
+                  Official portal sign-up is disabled. Sign in with BBMP-issued official credentials.
                 </span>
               </div>
             )}

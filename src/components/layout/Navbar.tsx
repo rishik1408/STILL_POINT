@@ -12,7 +12,7 @@ interface NavbarProps {
 export function Navbar({ onOpenPwaModal }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
-  const { user, profile, isDemo, signOut } = useAuth();
+  const { user, profile, signOut } = useAuth();
 
   const navLinks = [
     { label: 'Home', href: '/user' },
@@ -43,7 +43,7 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
         <div className="hidden lg:flex items-center gap-1 p-1 rounded-2xl bg-[#EDE9E0]/75 border border-[#E4E0D6] shrink-0">
           {navLinks.map((link) => {
             const isActive = location.pathname === link.href;
-            const isAuthenticated = Boolean(user || isDemo);
+            const isAuthenticated = Boolean(user);
             const targetHref = isAuthenticated
               ? link.href
               : `/login?redirect=${encodeURIComponent(link.href)}`;
@@ -79,7 +79,7 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
             </Button>
           )}
 
-          {user || isDemo ? (
+          {user ? (
             <div className="flex items-center gap-2 pl-2 border-l border-[#E4E0D6]">
               <Link
                 to={profile?.role === 'official' ? '/official' : '/user'}
@@ -123,7 +123,7 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
       {mobileMenuOpen && (
         <div className="md:hidden px-6 pt-3 pb-6 border-b border-[#E4E0D6] bg-[#F6F4EF] space-y-2">
           {navLinks.map((link) => {
-            const isAuthenticated = Boolean(user || isDemo);
+            const isAuthenticated = Boolean(user);
             const targetHref = isAuthenticated
               ? link.href
               : `/login?redirect=${encodeURIComponent(link.href)}`;
@@ -151,10 +151,10 @@ export function Navbar({ onOpenPwaModal }: NavbarProps) {
                 className="w-full justify-center"
               >
                 <Download className="w-4 h-4 text-[#C58A66]" />
-                Download Mobile App (PWA)
+                Download Mobile App (v1.0.3)
               </Button>
             )}
-            {user || isDemo ? (
+            {user ? (
               <Button
                 variant="secondary"
                 size="md"

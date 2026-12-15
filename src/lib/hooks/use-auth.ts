@@ -1,38 +1,15 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createClient } from '@/lib/supabase-client';
-import { Profile, UserRole } from '@/types';
+import { Profile } from '@/types';
 
 export interface AuthContextValue {
   user: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null;
   profile: Profile | null;
   loading: boolean;
-  isDemo: boolean;
-  loginAsDemo: (role: UserRole, redirectTo?: string | null) => void;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
-
-const DEMO_CITIZEN_PROFILE: Profile = {
-  id: 'p1000000-0000-0000-0000-000000000001',
-  full_name: 'Aditi Verma (Citizen Reporter)',
-  role: 'user',
-  authority_id: null,
-  phone: '+91 98450 11223',
-  ward_area: 'Indiranagar · BBMP East Zone',
-  created_at: new Date().toISOString(),
-};
-
-const DEMO_OFFICIAL_PROFILE: Profile = {
-  id: 'p2000000-0000-0000-0000-000000000002',
-  full_name: 'Er. K. Ramesh (BBMP East Executive Engineer)',
-  role: 'official',
-  authority_id: 'a1000000-0000-0000-0000-000000000001',
-  phone: '+91 80 2297 5801',
-  ward_area: 'BBMP East Zone',
-  department: 'Road Infrastructure Division',
-  created_at: new Date().toISOString(),
-};
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -45,7 +22,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   } | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [isDemo, setIsDemo] = useState(false);
 
   const fetchProfile = useCallback(
     async (
@@ -129,23 +105,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [fetchProfile]);
 
   useEffect(() => {
-    const demoRole =
-      localStorage.getItem('still_point_demo_role') ||
-      localStorage.getItem('piams_demo_role');
-
-    if (demoRole === 'official') {
-      setUser({ id: DEMO_OFFICIAL_PROFILE.id, email: 'ward.a.engineer@stillpoint.gov' });
-      setProfile(DEMO_OFFICIAL_PROFILE);
-      setIsDemo(true);
-      setLoading(false);
-      return;
-    } else if (demoRole === 'user') {
-      setUser({ id: DEMO_CITIZEN_PROFILE.id, email: 'aditi.verma@citizen.org' });
-      setProfile(DEMO_CITIZEN_PROFILE);
-      setIsDemo(true);
-      setLoading(false);
-      return;
-    }
+    // Clear any legacy demo keys
+    localStorage.removeItem('still_point_demo_role');
+    localStorage.removeItem('piams_demo_role');
 
     let isMounted = true;
     try {
@@ -174,8 +136,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { data: authListener } = supabase.auth.onAuthStateChange(
         async (_event, session) => {
           if (!isMounted) return;
-          const activeDemo = localStorage.getItem('still_point_demo_role');
-          if (activeDemo) return;
 
           if (session?.user) {
             setUser({
@@ -205,27 +165,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [fetchProfile]);
 
-  const loginAsDemo = useCallback(
-    (role: UserRole, redirectTo?: string | null) => {
-      localStorage.setItem('still_point_demo_role', role);
-      setIsDemo(true);
-      if (role === 'official') {
-        setUser({ id: DEMO_OFFICIAL_PROFILE.id, email: 'ward.a.engineer@stillpoint.gov' });
-        setProfile(DEMO_OFFICIAL_PROFILE);
-        navigate(redirectTo && redirectTo.startsWith('/official') ? redirectTo : '/official');
-      } else {
-        setUser({ id: DEMO_CITIZEN_PROFILE.id, email: 'aditi.verma@citizen.org' });
-        setProfile(DEMO_CITIZEN_PROFILE);
-        navigate(redirectTo && redirectTo.startsWith('/user') ? redirectTo : '/user');
-      }
-    },
-    [navigate]
-  );
-
   const signOut = useCallback(async () => {
     localStorage.removeItem('still_point_demo_role');
     localStorage.removeItem('piams_demo_role');
-    setIsDemo(false);
     setUser(null);
     setProfile(null);
 
@@ -246,8 +188,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         profile,
         loading,
-        isDemo,
-        loginAsDemo,
         signOut,
         refreshProfile,
       },

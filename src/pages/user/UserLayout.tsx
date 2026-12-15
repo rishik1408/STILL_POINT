@@ -15,8 +15,8 @@ import { useAuth } from '@/lib/hooks/use-auth';
 
 export function UserLayout() {
   const location = useLocation();
-  const { user, profile, isDemo, signOut } = useAuth();
-  const isAuthenticated = Boolean(user || isDemo);
+  const { user, profile, signOut } = useAuth();
+  const isAuthenticated = Boolean(user);
 
   const navItems = [
     { label: 'Dashboard', href: '/user', icon: LayoutDashboard },

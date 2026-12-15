@@ -78,16 +78,16 @@ const BENGALURU_PRESETS = [
 export function ReportIssuePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user, isDemo, loading: authLoading } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const categoryParam = searchParams.get('category') as DefectCategory | null;
 
   useEffect(() => {
-    if (!authLoading && !user && !isDemo) {
+    if (!authLoading && !user) {
       navigate('/login?redirect=/user/report', { replace: true });
     }
-  }, [authLoading, user, isDemo, navigate]);
+  }, [authLoading, user, navigate]);
 
   const [currentStep, setCurrentStep] = useState(0);
   const steps = ['Photo & Location', 'AI Triage & Dispatch', 'Confirmed'];
@@ -206,7 +206,7 @@ export function ReportIssuePage() {
   };
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!user && !isDemo) {
+    if (!user) {
       navigate('/login?redirect=/user/report');
       return;
     }
@@ -219,7 +219,7 @@ export function ReportIssuePage() {
   };
 
   const handleSelectSample = (sample: typeof REAL_SAMPLE_DEFECTS[0]) => {
-    if (!user && !isDemo) {
+    if (!user) {
       navigate('/login?redirect=/user/report');
       return;
     }
@@ -283,7 +283,7 @@ export function ReportIssuePage() {
 
   // Step 2 -> Step 3: Submit & Dispatch
   const handleFinalSubmit = async () => {
-    if (!user && !isDemo) {
+    if (!user) {
       navigate('/login?redirect=/user/report');
       return;
     }

@@ -226,7 +226,7 @@ export function LandingPage({ onOpenPwaModal }: LandingPageProps) {
               className="w-full sm:w-auto gap-2.5 bg-white/80 backdrop-blur-sm border-[#26302A]/30 text-[#26302A] hover:bg-white shadow-sm"
             >
               <Download className="w-5 h-5 text-[#C58A66]" />
-              <span>Download App</span>
+              <span>Download App (v1.0.3)</span>
             </Button>
           </div>
 

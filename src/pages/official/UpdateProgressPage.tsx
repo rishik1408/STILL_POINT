@@ -148,7 +148,7 @@ export function UpdateProgressPage() {
       let mediaUrl = photoPreview;
       if (photoFile) {
         const uploaded = await uploadMediaFile(photoFile, 'after');
-        mediaUrl = uploaded || imageBase64 || photoPreview;
+        mediaUrl = uploaded || imageBase64 || (await fileToCompressedBase64(photoFile)) || photoPreview;
       }
 
       if (mediaUrl) {

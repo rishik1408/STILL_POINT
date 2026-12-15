@@ -28,7 +28,7 @@ import { OfficialMapPage } from '@/pages/official/OfficialMapPage';
 import { UpdateProgressPage } from '@/pages/official/UpdateProgressPage';
 
 function RequireAuth({ children }: { children: JSX.Element }) {
-  const { user, isDemo, loading } = useAuth();
+  const { user, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -39,7 +39,7 @@ function RequireAuth({ children }: { children: JSX.Element }) {
     );
   }
 
-  if (!user && !isDemo) {
+  if (!user) {
     const redirect = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/login?redirect=${redirect}`} replace />;
   }
@@ -48,7 +48,7 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 }
 
 function RequireOfficial({ children }: { children: JSX.Element }) {
-  const { user, profile, isDemo, loading, signOut } = useAuth();
+  const { user, profile, loading, signOut } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -59,7 +59,7 @@ function RequireOfficial({ children }: { children: JSX.Element }) {
     );
   }
 
-  if (!user && !isDemo) {
+  if (!user) {
     const redirect = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/login?role=official&redirect=${redirect}`} replace />;
   }

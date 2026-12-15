@@ -28,7 +28,6 @@ STILL POINT KNOWLEDGE BASE:
    - Citizens MUST sign in or sign up before uploading or submitting a defect (/user/report redirects to /login?redirect=/user/report if unauthenticated).
    - Citizen Sign Up collects basic info: Full Name, Phone Number, Neighborhood / BBMP Zone, Email, and Password.
    - Municipal Official Portal (/official) is strictly restricted to Official accounts. Self sign-up for Official accounts is disabled; official accounts are provisioned by BBMP IT Administration. Citizens cannot access /official.
-   - Demo Access on /login: "Demo Citizen" and "Demo Official" allow 1-click exploration of each respective role.
 
 3. Citizen Portal (/user):
    - Main Dashboard (/user): Greeting, Quick Report category chips (+ Pothole, etc.), 4 KPI cards, Live Bengaluru Defect Feed (with Confirm/Upvote, Share via WhatsApp, and Inspect), Live Spatial Mini-Map, and BBMP Zone Activity.

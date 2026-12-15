@@ -6,6 +6,14 @@ export const APP_NAME = 'STILL POINT';
 export const APP_FULL_NAME = 'STILL POINT — Civic Infrastructure & Asset Intelligence';
 export const APP_DESCRIPTION = 'Architectural civic asset monitoring, photo-to-report AI triage, deterministic GIS ward routing, and verified before-and-after repair audits in stone and stillness.';
 
+export const MOBILE_RELEASE = {
+  version: 'v1.0.3',
+  name: 'PIAMS Mobile v1.0.3',
+  apkUrl: 'https://github.com/rishik1408/STILL_POINT/releases/download/v1.0.3/app-release.apk',
+  releaseUrl: 'https://github.com/rishik1408/STILL_POINT/releases/tag/v1.0.3',
+  sizeLabel: '141.7 MB · Android APK',
+} as const;
+
 // Stone & Sage Design Tokens
 export const PALETTE = {
   stone: '#F6F4EF',  // warm stone background & quiet canvas
